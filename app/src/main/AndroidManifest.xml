@@ -1,0 +1,45 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
+        <package android:name="com.sec.android.app.popupcalculator" />
+        <package android:name="com.google.android.calculator" />
+        <package android:name="com.android.calculator2" />
+        <package android:name="com.sec.android.app.clockpackage" />
+        <package android:name="com.google.android.deskclock" />
+        <package android:name="com.android.deskclock" />
+        <package android:name="com.android.settings" />
+    </queries>
+    <application android:allowBackup="false" android:dataExtractionRules="@xml/backup_rules" android:label="@string/app_name"
+        android:icon="@mipmap/ic_sanz" android:roundIcon="@mipmap/ic_sanz"
+        android:theme="@style/AppTheme"
+        android:usesCleartextTraffic="false" android:supportsRtl="true">
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
+        <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".InquiryActivity" android:exported="false"
+            android:taskAffinity="kr.s25.hanmadi.inquiry" android:excludeFromRecents="true"
+            android:windowSoftInputMode="adjustResize|stateAlwaysHidden" />
+        <activity android:name=".PadActivity" android:exported="false" />
+        <activity android:name=".PracticeActivity" android:exported="false" android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
+        <service android:name=".VoiceWindow" android:exported="false" android:foregroundServiceType="microphone" />
+        <service android:name=".GuideService" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:label="@string/access_name" android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/guide_access" />
+        </service>
+    </application>
+</manifest>

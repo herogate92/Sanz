@@ -1,0 +1,10 @@
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/sanz_background" />
+    <!-- Both marks fit inside the 66 dp safe circle on a 108 dp adaptive canvas. -->
+    <foreground>
+        <inset android:inset="20%" android:drawable="@drawable/ic_sanz_mark" />
+    </foreground>
+    <monochrome>
+        <inset android:inset="20%" android:drawable="@drawable/ic_sanz_mono" />
+    </monochrome>
+</adaptive-icon>

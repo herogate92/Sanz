@@ -1,0 +1,26 @@
+<resources>
+    <string name="app_name">샌즈</string>
+    <string name="access_name">샌즈 · 화면 도우미</string>
+    <string name="access_description">승인한 작업 중 연습장, 계산기, 시계와 디스플레이 설정에서 버튼과 표시 내용을 읽고 입력, 누르기와 스크롤을 수행합니다. 앱 열기 작업은 전면 앱을 확인합니다. 이미지 분석을 켜면 연습장과 계산기 창을 기기 안에서 해석합니다. 별도로 승인한 화면 동행은 선택한 창을 최대 90초간 읽고 설명만 합니다. 작업 막대에서 언제든 중지할 수 있습니다.</string>
+    <string name="watch_reading">Gemma가 바뀐 화면을 읽고 있어요…</string>
+    <string name="model_space">앱에 복사할 여유 공간이 부족합니다. 2.75 GB 이상 확보하세요.</string>
+    <string name="model_copy">기기에서 복사 및 검증 중  ·  %1$d MB</string>
+    <string name="use_gpu">GPU 가속 실험</string>
+    <string name="photo_unreadable">이미지를 읽지 못했어요. 16 MB 이하의 PNG, JPEG, WebP 한 장을 선택하세요.</string>
+    <string name="qa_remaining">%1$s · 남은 시간 %2$d초 · 화면 읽기 일시정지</string>
+    <string name="qa_result">%1$s\n%2$s</string>
+    <string name="qa_elapsed">%1$d ms  ·  이어서 질문할 수 있어요.</string>
+    <string name="qa_speak">질문을 말해 주세요. 최대 12초 동안 들어요.</string>
+    <string name="marker_shown">‘%1$s’ 위치를 노란색으로 표시했어요. 직접 눌러 보세요.</string>
+    <string name="step_count">실행 순서　 %1$d / 5</string>
+    <string name="invalid_step">지원하는 작업 한 개를 입력하세요. 같은 작업을 중복해서 담거나 5단계 또는 96자를 초과할 수 없어요.</string>
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">#F4F6F9</item>
+        <item name="android:statusBarColor">#F4F6F9</item>
+        <item name="android:navigationBarColor">#F4F6F9</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:colorAccent">#185B4D</item>
+    </style>
+</resources>

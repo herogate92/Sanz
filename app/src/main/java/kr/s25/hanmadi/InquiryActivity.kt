@@ -1,0 +1,259 @@
+package kr.s25.hanmadi
+
+import android.Manifest
+import android.app.Activity
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.os.Bundle
+import android.view.View
+import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.TextView
+import java.io.File
+
+/** Non-exported. Either a local file picked by the user, or a single, time-limited companion question. */
+class InquiryActivity: Activity() {
+    private val id by lazy { intent.getLongExtra("inquiry",0L) }
+    private val live get()=id>0L
+    private var returned=false
+    private lateinit var voice:KoreanVoice
+    private lateinit var edit:EditText
+    private lateinit var mic:Button
+    private lateinit var send:Button
+    private lateinit var line:TextView
+    private lateinit var result:TextView
+    private lateinit var time:TextView
+    private lateinit var picture:ImageView
+    private lateinit var ui:Panel
+    private var original:Bitmap?=null
+    private var encoded:ByteArray?=null
+    private var job:LocalModel.Job?=null
+    private var previous:String?=null
+    private val actions=mutableListOf<View>()
+    private val expiry=object:Runnable {
+        override fun run() {
+            if(isFinishing || isDestroyed || returned) return
+            val session=GuideService.inquiry(id)
+            if(session==null) exit(Reply.Stop) else {
+                val left=(session.deadline-android.os.SystemClock.elapsedRealtime()+999)/1000
+                time.text=getString(R.string.qa_remaining,session.app.take(12),left.coerceAtLeast(0L))
+                line.postDelayed(this,500L)
+            }
+        }
+    }
+
+    override fun onCreate(state:Bundle?) {
+        super.onCreate(state)
+        val session=if(live) GuideService.inquiry(id) else null
+        if ((live && session==null) || (!live && intent.data?.scheme!="content")) { finish(); return }
+        ui=Panel(this)
+        voice=KoreanVoice(this,::heard)
+        with(ui) {
+            privateScreen()
+            if(!live) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            body.put(row().apply {
+                put(text(if(live) "화면에 질문" else "이미지 질문",24,"#152C2B",true),weight=1f)
+                put(button(if(live) "돌아가기" else "닫기",white) { exit(Reply.Return) },wrap=true)
+            })
+            time=text(if(live) "" else "Gemma 4 E2B  ·  선택한 이미지 한 장만 기기에서 분석",14,dark,true)
+            body.put(time,8)
+            if(!live) {
+                picture=ImageView(this@InquiryActivity).apply {
+                    adjustViewBounds=true
+                    maxHeight=dp(224)
+                    scaleType=ImageView.ScaleType.FIT_CENTER
+                    background=bg("#E4ECEC")
+                    contentDescription="선택한 이미지"
+                    isSaveEnabled=false
+                }
+                body.put(picture,14)
+            }
+            result=text(session?.previous ?: "",16,"#123D34",true).apply {
+                setPadding(dp(15),dp(13),dp(15),dp(13))
+                background=bg("#E0F2EB")
+                accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE
+                visibility=if(text.isEmpty()) View.GONE else View.VISIBLE
+            }
+            body.put(result,12)
+            body.put(stack(true).apply {
+                put(text(if(live) "같은 앱으로 돌아가 새로 확인할게요." else "궁금한 점을 물어보세요.",15,dark,true))
+                edit=entry(if(live) "타이머 버튼이 어디 있어?" else "어떤 화면인지 알려 줘",80)
+                edit.setOnEditorActionListener { _,_,_ -> ask(edit.text.toString()); true }
+                put(edit,10)
+                mic=button("말하기"){listen()}
+                send=button("질문하기",dark,white){ask(edit.text.toString())}
+                put(row().apply { put(mic,weight=1f);put(send,weight=1.5f,gap=8) },10)
+                line=text(if(live) "버튼 이름으로 위치를 물어볼 수도 있어요." else "사진을 준비하고 있어요.",13)
+                put(line,9)
+            },14)
+            val examples=if(live) listOf("핵심 요약" to "현재 열린 화면의 제목과 핵심 내용을 알려 줘",
+                "버튼 설명" to "이 화면에 있는 주요 버튼은 어떤 기능이야?",
+                "달라진 점" to CompanionPolicy.COMPARE)
+                else listOf("핵심 요약" to CompanionPolicy.SUMMARY,
+                    "버튼 설명" to "주요 버튼의 기능을 알려 줘",
+                    "한국어 번역" to CompanionPolicy.TRANSLATE)
+            body.put(row().apply {
+                examples.forEachIndexed {i,(name,q) ->
+                    val action=button(name,white) { ask(q) }
+                    if(live && i==2 && session?.earlier==null) action.visibility=View.GONE
+                    actions.add(action)
+                    put(action,weight=1f,gap=if(i>0) 6 else 0)
+                }
+            },10)
+            if(session!=null) {
+                if(session.buttons.isNotEmpty()) {
+                    body.put(text("버튼 위치 표시",18,"#152C2B",true),18)
+                    body.put(text("이름을 고르면 위치만 표시해요. 누르는 건 직접 해 주세요.",14),4)
+                    session.buttons.chunked(3).forEach { group ->
+                        body.put(row().apply {
+                            group.forEachIndexed {i,name ->
+                                val b=button(name) { exit(Reply.Point(name)) }
+                                actions.add(b)
+                                put(b,weight=1f,gap=if(i>0) 6 else 0)
+                            }
+                        },8)
+                    }
+                }
+                body.put(button("동행 중지","#FCEAE5","#91302C"){exit(Reply.Stop)},18)
+            } else {
+                body.put(text("모델이 화면을 잘못 읽을 수 있어요. 민감한 정보가 있는 이미지는 사용하지 마세요. 닫으면 대화가 사라져요.",13),12)
+            }
+            setContentView(scroll)
+        }
+        if(live) line.post(expiry) else loadFile()
+    }
+
+    private fun loadFile() {
+        lock()
+        val uri=checkNotNull(intent.data)
+        Picture.loader.execute {
+            val pair=runCatching {
+                val bitmap=requireNotNull(contentResolver.openInputStream(uri)).use(Picture::load)
+                bitmap to Picture.compress(bitmap)
+            }.getOrNull()
+            runOnUiThread {
+                if(isDestroyed || isFinishing) { pair?.first?.recycle(); pair?.second?.fill(0); return@runOnUiThread }
+                if(pair==null) line.setText(R.string.photo_unreadable)
+                else {
+                    original=pair.first
+                    encoded=pair.second
+                    picture.setImageBitmap(pair.first)
+                    line.text="아래 예시를 누르거나 질문을 입력하세요."
+                }
+                lock()
+            }
+        }
+    }
+
+    private fun lock() {
+        val active=voice.active
+        val ready=live || encoded!=null
+        val allow=ready && job==null && !active
+        for (v in actions+listOf(edit,send,mic)) {
+            v.isEnabled=allow || (v===mic && active) || (v===send && job!=null)
+            v.alpha=if(v.isEnabled) 1f else 0.48f
+        }
+        mic.text=if(active) "듣기 중단" else "말하기"
+        send.text=if(job!=null) "답변 중지" else "질문하기"
+    }
+
+    private fun ask(value:String) {
+        if (job!=null) { cancel(); return }
+        if(voice.active || isFinishing) return
+        val q=value.trim()
+        if (!CompanionPolicy.valid(q)) {line.text="민감한 정보 없이 짧게 질문해 주세요.";return}
+        if (live) {
+            val target=ButtonMap.location(q)
+            exit(if(target!=null) Reply.Point(target) else Reply.Ask(q))
+            return
+        }
+        val bytes=encoded?.copyOf() ?: return
+        getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(edit.windowToken,0)
+        edit.setText(q)
+        edit.clearFocus()
+        val request=LocalModel.Job()
+        job=request
+        lock()
+        line.text="이미지를 확인하고 있어요…"
+        val gpu=getSharedPreferences("options",MODE_PRIVATE).getBoolean("gpu",false)
+        val prompt=CompanionPolicy.picturePrompt(q,previous)
+        LocalModel.worker.execute {
+            val answer=runCatching {
+                LocalModel.infer(File(noBackupFilesDir,LocalModel.FILE),cacheDir,prompt,gpu,bytes,request,maxTokens=96)
+            }.getOrNull()
+            bytes.fill(0)
+            runOnUiThread {
+                if(isDestroyed || isFinishing || request!==job) return@runOnUiThread
+                job=null
+                lock()
+                val reply=answer?.code?.let(CompanionPolicy::answer)
+                if(reply==null) line.text="확인하기 어렵습니다. 질문을 다르게 해 보세요."
+                else {
+                    previous=reply
+                    result.text=getString(R.string.qa_result,q,reply)
+                    result.visibility=View.VISIBLE
+                    edit.setText("")
+                    line.text=getString(R.string.qa_elapsed,answer.generationMs)
+                    ui.scroll.scrollTo(0,0)
+                }
+            }
+        }
+    }
+    private fun listen() {
+        if(voice.active){voice.stop();line.text="듣기를 중단했어요.";lock();return}
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),18)
+            return
+        }
+        line.setText(R.string.qa_speak)
+        voice.start()
+        lock()
+    }
+    override fun onRequestPermissionsResult(code:Int,p:Array<out String>,r:IntArray) {
+        super.onRequestPermissionsResult(code,p,r)
+        if(code==18) line.text=if(r.firstOrNull()==PackageManager.PERMISSION_GRANTED)
+            "말하기를 눌러 질문하세요." else "마이크 권한이 없어 글자로만 질문할 수 있어요."
+    }
+    private fun heard(words:String?,message:String) {
+        if(isFinishing || isDestroyed) return
+        if(words!=null && CompanionPolicy.valid(words)) {
+            edit.setText(words)
+            edit.setSelection(edit.length())
+            line.text="받아쓴 질문을 확인하고 질문하기를 누르세요."
+        } else line.text=if(words==null) message else "민감한 정보 없이 짧게 질문해 주세요."
+        lock()
+    }
+    private fun cancel() {
+        job?.cancel()
+        job=null
+        if(::voice.isInitialized) voice.stop()
+        if(::line.isInitialized) { line.text="중단했어요. 다시 질문할 수 있어요.";lock() }
+    }
+    private fun exit(reply:Reply) {
+        if(returned) return
+        returned=true
+        cancel()
+        if(live) { GuideService.reply(id,reply);finishAndRemoveTask() } else finish()
+    }
+    @Deprecated("Dismiss the question without saving")
+    override fun onBackPressed() { exit(Reply.Return) }
+    override fun onPause(){
+        if(job!=null || (::voice.isInitialized && voice.active)) cancel()
+        super.onPause()
+    }
+    override fun onStop(){
+        if (live && !returned && !isChangingConfigurations) exit(Reply.Stop)
+        super.onStop()
+    }
+    override fun onDestroy(){
+        if(::line.isInitialized) line.removeCallbacks(expiry)
+        cancel()
+        if(::picture.isInitialized) picture.setImageDrawable(null)
+        original?.recycle()
+        encoded?.fill(0)
+        super.onDestroy()
+    }
+}

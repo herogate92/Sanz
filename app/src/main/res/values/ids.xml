@@ -1,0 +1,10 @@
+<resources>
+    <item name="formula" type="id" />
+    <item name="practice_form" type="id" />
+    <item name="practice_query" type="id" />
+    <item name="practice_search" type="id" />
+    <item name="practice_list" type="id" />
+    <item name="practice_results" type="id" />
+    <item name="practice_card" type="id" />
+    <item name="practice_detail" type="id" />
+</resources>

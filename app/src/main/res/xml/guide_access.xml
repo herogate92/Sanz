@@ -1,0 +1,11 @@
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/access_description"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeViewScrolled|typeViewTextChanged"
+    android:packageNames="kr.s25.hanmadi,com.android.settings,com.sec.android.app.popupcalculator,com.google.android.calculator,com.android.calculator2,com.sec.android.app.clockpackage,com.google.android.deskclock,com.android.deskclock"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows"
+    android:notificationTimeout="60"
+    android:canRetrieveWindowContent="true"
+    android:canTakeScreenshot="true"
+    android:canPerformGestures="false"
+    android:isAccessibilityTool="false" />

@@ -1,0 +1,46 @@
+/.gradle/
+/.kotlin/
+**/build/
+local.properties
+.idea/
+*.iml
+*.jks
+*.keystore
+*.litertlm
+*.gguf
+*.apk
+*.aab
+captures/
+/.local/
+/releases/
+/demos/
+*.part
+
+# Local credentials and machine configuration
+.env
+.env.*
+!.env.example
+*.p12
+*.pfx
+*.key
+*.pem
+keystore.properties
+signing.properties
+google-services.json
+*.log
+
+# Local artwork, drafts and distribution bundles
+/brand/archive/
+/brand/drafts/
+/brand/prompt.txt
+/brand/Sanz-Icon.png
+/brand/*.zip
+
+# Development notes, device logs and unpublished screen captures
+/docs/HANDOFF.md
+/docs/TESTS.md
+/docs/measurements.csv
+/docs/*.png
+!/docs/question.png
+!/docs/marked.png
+!/docs/editor.png

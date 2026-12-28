@@ -1,0 +1,31 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="40dp" android:height="40dp"
+    android:viewportWidth="1254" android:viewportHeight="1254">
+    <path android:fillColor="#00F8F8"
+        android:pathData="M287,450.5 a37,37 0,0 1,74 0 V505.5 a37,37 0,0 1,-74 0 Z M387,451 a37.5,37.5 0,0 1,75 0 V505 a37.5,37.5 0,0 1,-75 0 Z M487,392.5 a38,38 0,0 1,76 0 V549.5 a38,38 0,0 1,-76 0 Z M588,292.75 a38.75,38.75 0,0 1,77.5 0 V622.25 a38.75,38.75 0,0 1,-77.5 0 Z M690,414.75 a37.75,37.75 0,0 1,75.5 0 V531.75 a37.75,37.75 0,0 1,-75.5 0 Z" />
+    <path android:pathData="M880,388.5 C888,437 917.5,469 968,477.5 C918.5,486 888,518 880,567.5 C871.5,518 840,486 790,477.5 C840,469 871.5,437 880,388.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="880" android:startY="388.5"
+                android:endX="880" android:endY="567.5">
+                <item android:offset="0" android:color="#00F8F8" />
+                <item android:offset="0.31" android:color="#00F8F8" />
+                <item android:offset="0.4" android:color="#21FBFB" />
+                <item android:offset="0.7" android:color="#D4FCFE" />
+                <item android:offset="0.82" android:color="#FFFFFF" />
+                <item android:offset="1" android:color="#FFFFFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- SANZ. The counters and the four pattern nodes are transparent. -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M355,758 H199 C156,758 121.5,791.5 121.5,833.5 C121.5,875.5 156,909 199,909 H281.5 A16.5,16.5 0,0 1,281.5 942 H129 V1003.5 H286 C330,1003.5 365.5,969 365.5,925.5 C365.5,882 330,847.5 286,847.5 H206.5 A16.5,16.5 0,0 1,206.5 814.5 H355 Z" />
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
+        android:pathData="M352,1003.5 L457.5,758 H538 L643.5,1003.5 H569.5 L550,955 H445.5 L425,1003.5 Z M464.5,899 H531 L497.5,819.5 Z" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M645,1003.5 V759 H710.5 L818.5,907.5 V759 H887 V1003.5 H810 L712.5,872 V1003.5 Z" />
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
+        android:pathData="M962.5,764 H1075.5 A34.5,34.5 0,1 1,1115.5 819 L996,942.75 H1077 A34.5,34.5 0,1 1,1077 995.25 H960.5 A34.75,34.75 0,0 1,913.5 944.5 L1038,816.5 H959 A34.5,34.5 0,1 1,962.5 764 Z M923.75,788.75 a14.75,14.75 0,1 1,29.5 0 a14.75,14.75 0,1 1,-29.5 0 Z M1084.5,788.75 a14.75,14.75 0,1 1,29.5 0 a14.75,14.75 0,1 1,-29.5 0 Z M923.25,968.75 a14.75,14.75 0,1 1,29.5 0 a14.75,14.75 0,1 1,-29.5 0 Z M1084.5,969 a14.75,14.75 0,1 1,29.5 0 a14.75,14.75 0,1 1,-29.5 0 Z" />
+    <path android:fillColor="#00F8F8" android:fillType="evenOdd"
+        android:pathData="M1064.75,969 a34.5,34.5 0,1 1,69 0 a34.5,34.5 0,1 1,-69 0 Z M1084.5,969 a14.75,14.75 0,1 1,29.5 0 a14.75,14.75 0,1 1,-29.5 0 Z" />
+</vector>
