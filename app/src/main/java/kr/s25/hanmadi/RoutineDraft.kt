@@ -1,13 +1,13 @@
 package kr.s25.hanmadi
 
 /** Keep saved routines in the original human-readable format and reparse after every edit. */
-class RoutineDraft(initial:String="") {
-    private val items=goals(initial).toMutableList()
+class RoutineDraft(initial:String="", private val apps: AppCatalog = AppCatalog.EMPTY) {
+    private val items=goals(initial, apps).toMutableList()
     val steps:List<Goal> get()=items.toList()
-    val command:String? get()=encode(items)
+    val command:String? get()=encode(items, apps)
     fun append(input:String):Boolean {
-        val added=goals(input)
-        if (added.size!=1 || encode(items+added)==null) return false
+        val added=goals(input, apps)
+        if (added.size!=1 || encode(items+added, apps)==null) return false
         items.add(added.single())
         return true
     }
@@ -15,7 +15,7 @@ class RoutineDraft(initial:String="") {
         if (by !in listOf(-1,1) || from !in items.indices || from+by !in items.indices) return false
         val next=items.toMutableList()
         next.add(from+by,next.removeAt(from))
-        if (encode(next)==null) return false
+        if (encode(next, apps)==null) return false
         items.clear()
         items.addAll(next)
         return true
@@ -26,7 +26,7 @@ class RoutineDraft(initial:String="") {
         return true
     }
     companion object {
-        fun goals(line:String):List<Goal> = when(val p=Planner.example(line)) {
+        fun goals(line:String, apps: AppCatalog = AppCatalog.EMPTY):List<Goal> = when(val p=Planner.example(line, apps)) {
             null -> emptyList()
             Plan.Calculator -> listOf(Goal.Open(Destination.CALCULATOR))
             Plan.Display -> listOf(Goal.Open(Destination.DISPLAY))
@@ -42,11 +42,11 @@ class RoutineDraft(initial:String="") {
             is Goal.Math -> "계산기에서 ${goal.a}${goal.op}${goal.b} 계산해 줘"
             is Goal.Key -> "계산기에서 ${goal.digit} 눌러 줘"
         }
-        fun encode(goals:List<Goal>):String? {
+        fun encode(goals:List<Goal>, apps: AppCatalog = AppCatalog.EMPTY):String? {
             if(goals.size !in 1..5 || goals.distinct().size!=goals.size) return null
             val line=goals.joinToString(" 그리고 ",transform=::sentence)
             val compact=if(line.length<=Planner.MAX_INPUT) line else line.replace(" ","")
-            return compact.takeIf { it.length<=Planner.MAX_INPUT && RoutineDraft.goals(it)==goals }
+            return compact.takeIf { it.length<=Planner.MAX_INPUT && RoutineDraft.goals(it, apps)==goals }
         }
     }
 }

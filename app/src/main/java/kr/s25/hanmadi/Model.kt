@@ -67,15 +67,18 @@ object LocalModel {
         }
     }
 
-    private fun open(file: File, cache: File, useGpu: Boolean, vision: Boolean, audio: Boolean = false): Engine {
-        val kind = (if (useGpu) "GPU" else "CPU") + (if (vision) " + 이미지" else "") + (if (audio) " + 음성" else "")
+    private fun open(file: File, cache: File, useGpu: Boolean, vision: Boolean, audio: Boolean = false,
+                     appControl: Boolean = false): Engine {
+        val parallel = appControl && vision && !useGpu && Runtime.getRuntime().availableProcessors() >= 6
+        val kind = (if (useGpu) "GPU" else if (parallel) "CPU 4" else "CPU") +
+            (if (vision) " + 이미지" else "") + (if (audio) " + 음성" else "")
         engine?.let { if (kind == active) return it }
         release()
         Engine.setNativeMinLogSeverity(com.google.ai.edge.litertlm.LogSeverity.WARNING)
         val instance = Engine(EngineConfig(
             modelPath = file.absolutePath,
-            backend = if (useGpu) Backend.GPU() else Backend.CPU(threadCount = 3),
-            visionBackend = if (vision) Backend.CPU() else null,
+            backend = if (useGpu) Backend.GPU() else Backend.CPU(threadCount = if (parallel) 4 else 3),
+            visionBackend = if (parallel) Backend.CPU(threadCount = 4) else if (vision) Backend.CPU() else null,
             audioBackend = if (audio) Backend.CPU() else null,
             maxNumImages = if (vision) 1 else null,
             maxNumTokens = 4096,
@@ -98,17 +101,23 @@ object LocalModel {
         return "$active 준비 완료  ·  ${(System.nanoTime() - start) / 1_000_000} ms"
     }
 
+    /** Overlap engine initialization with app launch. Only the inference job may read a screenshot. */
+    fun prepareControl(file: File, cache: File, gpu: Boolean) {
+        worker.execute { runCatching { open(file,cache,gpu,vision=true,appControl=true) } }
+    }
+
     fun classify(file: File, cache: File, input: String, useGpu: Boolean, job: Job): Result {
         val out = infer(file, cache, Planner.prompt(input), useGpu, null, job)
         return Result(Planner.decode(input, out.code), out.backend, out.loadMs, out.generationMs)
     }
 
     fun infer(file: File, cache: File, prompt: String, useGpu: Boolean, image: ByteArray?, job: Job, audio: ByteArray? = null,
-              maxTokens: Int = 12, voiceReady: Boolean = false, visionReady: Boolean = false): Output {
+              maxTokens: Int = 12, voiceReady: Boolean = false, visionReady: Boolean = false,
+              appControl: Boolean = false): Output {
         require(audio == null || image == null)
         check(!job.cancelled)
         val start = System.nanoTime()
-        val runtime = open(file, cache, useGpu, image != null || visionReady, audio != null || voiceReady)
+        val runtime = open(file, cache, useGpu, image != null || visionReady, audio != null || voiceReady, appControl)
         check(!job.cancelled)
         val ready = System.nanoTime()
         val config = ConversationConfig(

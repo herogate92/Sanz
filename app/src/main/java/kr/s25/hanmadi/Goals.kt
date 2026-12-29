@@ -3,8 +3,7 @@ package kr.s25.hanmadi
 enum class TabName(val label: String) { TIMER("타이머"), WATCH("스톱워치"), ALARM("알람"), WORLD("세계 시각") }
 
 sealed class Goal(val title: String, val detail: String) {
-    data class Open(val target: Destination) : Goal("${target.title} 열기",
-        if (target.settings) "${target.title}으로 이동. 값은 바꾸지 않아요." else "${target.title} 앱으로 이동. 앱 안에서 조작하지 않아요.")
+    data class Open(val target: OpenTarget) : Goal("${target.title} 열기", target.description)
     data class Key(val digit: Char) : Goal("숫자 $digit", "계산기에서 $digit 한 번 누르기") {
         init { require(digit in '0'..'9') }
     }
@@ -43,12 +42,16 @@ object Routes {
     private val tabs = Regex("시계(?:앱)?(?:에서|열고)(타이머|스톱워치|알람|세계시각|세계시간)(?:탭)?(?:을|를)?(?:열어|보여|눌러)$end")
     private val scroll = Regex("(?:화면밝기|디스플레이)설정(?:을|에서|열고)?(?:아래로)?(한|두|1|2)?(?:번|회)?(?:내려|스크롤해)$end")
     private val sep = Regex("[,.]?(?:그리고|그다음(?:에)?|이어서|한다음에?)")
-    private val joint = Regex("(열고|찾고|계산하고|보여주고|내리고|열어준뒤|찾아준뒤|계산한뒤)(?:,)?(?=연습장|시계|계산기|화면|디스플레이|캘린더|달력|내파일|소리|저장|블루투스|와이파이|절전|갤러리|지도|날짜)")
+    private val joint = Regex("(열고|켜고|실행하고|찾고|계산하고|보여주고|내리고|열어준뒤|찾아준뒤|계산한뒤),?")
+    private val insideGoal = Regex("^(?:타이머|스톱워치|알람|세계시[각간]|(?:숫자)?[0-9공영일이삼사오육칠팔구십]+(?:을|를|한번|눌러|입력|더하기|빼기|곱하기|[+×*−-])|아래로|(?:한|두|1|2)(?:번|회)|내려|스크롤)")
     private fun segments(input: String): List<String> {
-        val normalized = input.lowercase().replace(Regex("\\s+"), "").trimEnd('!', '.', '?')
+        val normalized = Planner.compact(input)
         return joint.replace(normalized) { match ->
+            // In "계산기 열고 7 눌러 줘" the verb belongs to the same step.
+            if (match.value == "열고" && insideGoal.containsMatchIn(normalized.substring(match.range.last + 1)))
+                return@replace match.value
             when(match.groupValues[1]) {
-                "열고","열어준뒤" -> "열어그리고"
+                "열고","켜고","실행하고","열어준뒤" -> "열어그리고"
                 "찾고","찾아준뒤" -> "찾아그리고"
                 "계산하고","계산한뒤" -> "계산해그리고"
                 "보여주고" -> "보여그리고"
@@ -76,13 +79,13 @@ object Routes {
         scroll.matchEntire(text)?.groupValues?.get(1)?.let { return Goal.Scroll(if (it == "2" || it == "두") 2 else 1) }
         return null
     }
-    fun parse(input: String): Plan.Route? {
+    fun parse(input: String, apps: AppCatalog = AppCatalog.EMPTY): Plan.Route? {
         if (!Planner.allowed(input)) return null
         val parts = segments(input)
         if (parts.size !in 1..5) return null
         val goals = parts.map { text ->
             one(text) ?: if (parts.size > 1) {
-                Destination.parse(text)?.let { Goal.Open(it) } ?: Planner.singleKey(text)?.let { Goal.Key(it) } ?: return null
+                apps.resolve(text)?.let { Goal.Open(it) } ?: Planner.singleKey(text)?.let { Goal.Key(it) } ?: return null
             } else return null
         }
         return if (goals.distinct().size == goals.size) Plan.Route(goals) else null

@@ -11,8 +11,8 @@ android {
         minSdk 31
         targetSdk 34
         ndk { abiFilters 'arm64-v8a', 'x86_64' }
-        versionCode 17
-        versionName '1.5.1'
+        versionCode 30
+        versionName '2.10.0'
     }
     // The original signing key stays outside the checkout and distributable archives.
     def sanzKey = new File(System.getProperty('user.home'), '.android/sanz/debug.keystore')
@@ -20,6 +20,7 @@ android {
         signingConfigs.debug.storeFile = sanzKey
     }
 
+    buildFeatures { buildConfig = true }
     buildTypes {
         // Personal non-debuggable build. Reuse the local development certificate for existing installs.
         release {

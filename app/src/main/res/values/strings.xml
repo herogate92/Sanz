@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">샌즈</string>
     <string name="access_name">샌즈 · 화면 도우미</string>
-    <string name="access_description">승인한 작업 중 연습장, 계산기, 시계와 디스플레이 설정에서 버튼과 표시 내용을 읽고 입력, 누르기와 스크롤을 수행합니다. 앱 열기 작업은 전면 앱을 확인합니다. 이미지 분석을 켜면 연습장과 계산기 창을 기기 안에서 해석합니다. 별도로 승인한 화면 동행은 선택한 창을 최대 90초간 읽고 설명만 합니다. 작업 막대에서 언제든 중지할 수 있습니다.</string>
+    <string name="access_description">승인한 작업에서 화면을 읽고 버튼 누르기, 입력, 스크롤을 수행합니다. Gemma 앱 조작은 선택한 앱의 화면을 기기에서 분석해 최대 2분간 이동하고 승인한 검색어를 대상 앱에 전달합니다. 전체 요약을 요청하면 해당 글을 연 뒤 최대 10분간 본문을 아래로 내려 읽습니다. 직접 따라하기는 위치를 안내하고, 화면 동행은 선택한 창을 최대 90초간 읽고 설명합니다. 작업 막대에서 중지할 수 있습니다.</string>
     <string name="watch_reading">Gemma가 바뀐 화면을 읽고 있어요…</string>
     <string name="model_space">앱에 복사할 여유 공간이 부족합니다. 2.75 GB 이상 확보하세요.</string>
     <string name="model_copy">기기에서 복사 및 검증 중  ·  %1$d MB</string>

@@ -112,7 +112,11 @@ object Guide {
 }
 
 /** A single writer (main looper) owns the lease. Every cancellation invalidates outstanding callbacks. */
-class Lease(val started: Long) {
+class Lease private constructor(val started: Long, private val duration: Long, private val limit: Int) {
+    constructor(started: Long) : this(started,120_000L,20)
+    companion object {
+        fun forArticle(started: Long) = Lease(started,AppMission.ARTICLE_MINUTES * 60_000L,Int.MAX_VALUE)
+    }
     private var epoch = 0L
     private var ended = false
     var paused = false
@@ -120,8 +124,8 @@ class Lease(val started: Long) {
     var sent = 0
         private set
     fun ticket() = epoch
-    fun live(now: Long) = !ended && now - started in 0L until 120_000L
-    fun canAct(token: Long, now: Long) = token == epoch && live(now) && !paused && sent < 20
+    fun live(now: Long) = !ended && now - started in 0L until duration
+    fun canAct(token: Long, now: Long) = token == epoch && live(now) && !paused && sent < limit
     fun consume(token: Long, now: Long): Boolean {
         if (!canAct(token, now)) return false
         ++epoch

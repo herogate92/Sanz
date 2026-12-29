@@ -4,6 +4,15 @@ import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo as Node
 
 class Observed(val page: Page, private val controls: Map<String, List<Node>>) {
+    fun marker(code: String, width: Int, height: Int): Marker? {
+        val node = controls[code]?.singleOrNull() ?: return null
+        if (node.windowId != page.window || node.packageName?.toString() != page.pkg ||
+            !node.isVisibleToUser || !node.isEnabled || node.isPassword || node.isCheckable) return null
+        val bounds = Rect().also(node::getBoundsInScreen)
+        return Marker(code, bounds.left, bounds.top, bounds.right, bounds.bottom)
+            .takeIf { it.inside(width, height) }
+    }
+
     fun dispatch(code: String, goal: Goal): Boolean {
         val node = controls[code]?.singleOrNull() ?: return false
         if (!node.refresh() || node.windowId != page.window || node.packageName?.toString() != page.pkg ||

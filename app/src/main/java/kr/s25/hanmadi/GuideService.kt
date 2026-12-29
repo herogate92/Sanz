@@ -4,32 +4,81 @@ import android.accessibilityservice.AccessibilityService
 import android.app.Activity
 import android.app.KeyguardManager
 import android.content.Intent
+import android.graphics.PixelFormat
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.widget.Toast
 import java.io.File
+import java.lang.ref.WeakReference
 
 data class Options(val ai: Boolean, val gpu: Boolean, val vision: Boolean, val listen: Boolean)
 
 /** One explicit approval owns one session. All state transitions (including callbacks) run on main. */
 class GuideService : AccessibilityService() {
     companion object {
-        private var bound: GuideService? = null
+        // Android owns the service and its overlays. The activity only looks up a live connection.
+        private var connection: WeakReference<GuideService>? = null
+        private val bound get() = connection?.get()
         private var feedback: String? = null
         private fun now() = SystemClock.elapsedRealtime()
         fun available() = bound != null
         fun takeFeedback() = feedback.also { feedback = null }
+        fun takeSummary() = bound?.let { service ->
+            service.pendingSummary?.takeIf { now() < service.summaryExpiresAt }.also { service.clearSummary() }
+        }
         fun cancel() {
+            bound?.hideSummary()
             bound?.run?.finish("작업을 중지했어요.")
             bound?.companionView?.finish("화면 동행을 종료했어요.")
+            bound?.walk?.finish("따라하기를 마쳤어요.")
+            bound?.operator?.finish("앱 조작을 중지했어요.")
+        }
+        fun control(host: Activity, mission: AppMission, gpu: Boolean): String? {
+            val service = bound ?: return "화면 도우미 연결이 필요해요."
+            if (service.occupied()) return "진행 중인 작업을 먼저 중지하세요."
+            if (android.os.Build.VERSION.SDK_INT < 34 || !File(host.noBackupFilesDir,LocalModel.FILE).isFile ||
+                !AppMission.eligible(mission.app)) return "Gemma로 이 앱을 조작할 수 없어요."
+            val intent = Launchers.intent(host,mission.app) ?: return "앱을 다시 선택하세요."
+            service.clearSummary()
+            val session = AppOperator(service,mission,gpu) { message,summary ->
+                feedback = message
+                service.operator = null
+                if (summary != null) service.showSummary(mission.app.pkg,summary)
+            }
+            feedback = null
+            service.operator = session
+            return try { session.begin(host,intent); null } catch (_: RuntimeException) {
+                session.finish("앱이나 작업 막대를 열지 못했어요.")
+                takeFeedback()
+            }
+        }
+        fun teach(host: Activity, goals: List<Goal>): String? {
+            val service = bound ?: return "화면 도우미 연결이 필요해요."
+            if (service.occupied() || goals.size !in 1..5 || goals.all { it is Goal.Open })
+                return "따라하기를 시작할 수 없어요."
+            val targets = goals.map { service.target(it) ?: return "${it.title} 화면을 찾지 못했어요." }
+            val guide = Walkthrough(service, goals, targets) { message ->
+                feedback = message
+                service.walk = null
+            }
+            feedback = null
+            service.walk = guide
+            return try { guide.begin(host); null } catch (_: RuntimeException) {
+                guide.finish("따라하기 화면을 열 수 없어요.")
+                takeFeedback()
+            }
         }
         fun watch(host: Activity, app: WatchApp, question: String, gpu: Boolean): String? {
             val service = bound ?: return "화면 도우미 연결이 필요해요."
-            if (service.run != null || service.companionView != null) return "실행 중인 작업을 먼저 종료하세요."
+            if (service.occupied()) return "실행 중인 작업을 먼저 종료하세요."
             val view = LiveView(service, app, question, gpu) { message ->
                 feedback = message
                 service.companionView = null
@@ -45,6 +94,7 @@ class GuideService : AccessibilityService() {
             return service.beginRun(host, goals, options)
         }
         fun inquiry(id:Long):Inquiry? = bound?.companionView?.inquiry(id)
+        fun forget(id: Long) { bound?.companionView?.forget(id) }
         fun reply(id:Long,reply:Reply) { bound?.companionView?.answer(id,reply) }
         private fun listening(id: Long) = bound?.run?.takeIf { it.id == id && it.listening }
         fun expectsVoice(id: Long) = listening(id) != null
@@ -55,20 +105,85 @@ class GuideService : AccessibilityService() {
 
     private var run: Session? = null
     private var companionView: LiveView? = null
+    private var walk: Walkthrough? = null
+    private var operator: AppOperator? = null
+    private fun occupied() = run != null || companionView != null || walk != null || operator != null
     private val main = Handler(Looper.getMainLooper())
-    override fun onServiceConnected() { bound = this }
+    private var pendingSummary: ArticleSummary? = null
+    private var summaryExpiresAt = 0L
+    private var summaryView: View? = null
+    private val forgetSummary = Runnable { clearSummary() }
+
+    private fun hideSummary() {
+        summaryView?.let { view ->
+            summaryView = null
+            runCatching { getSystemService(WindowManager::class.java).removeViewImmediate(view) }
+        }
+    }
+
+    private fun clearSummary() {
+        main.removeCallbacks(forgetSummary)
+        pendingSummary = null
+        hideSummary()
+    }
+
+    private fun showSummary(pkg: String, item: ArticleSummary) {
+        pendingSummary = item
+        summaryExpiresAt = now()+120_000
+        main.postDelayed(forgetSummary,120_000)
+        try {
+            val wm = getSystemService(WindowManager::class.java)
+            val metrics = wm.currentWindowMetrics
+            val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.navigationBars() or WindowInsets.Type.displayCutout())
+            val gap = (resources.displayMetrics.density*12).toInt()
+            val view = summaryCard(item,overlay=true,dismiss=::hideSummary)
+            val width = metrics.bounds.width()-2*(gap+maxOf(insets.left,insets.right))
+            val params = WindowManager.LayoutParams(width,-2,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                PixelFormat.TRANSLUCENT).apply {
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                y = gap+insets.bottom
+            }
+            wm.addView(view,params)
+            summaryView = view
+            val until = now() + if (item.excerpts.size > 1) 40_000 else 20_000
+            main.postDelayed(object : Runnable {
+                override fun run() {
+                    if (summaryView !== view) return
+                    if (!getSystemService(PowerManager::class.java).isInteractive ||
+                        getSystemService(KeyguardManager::class.java).isKeyguardLocked) return clearSummary()
+                    val current = runCatching { rootInActiveWindow }.getOrNull()
+                    if (now() >= until || current?.windowId != item.window || current.packageName?.toString() != pkg)
+                        return hideSummary()
+                    main.postDelayed(this,250)
+                }
+            },250)
+        } catch (_: RuntimeException) {
+            Toast.makeText(this,"샌즈로 돌아가서 요약을 확인하세요.",Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onServiceConnected() { connection = WeakReference(this) }
     override fun onInterrupt() { cancel() }
     override fun onUnbind(intent: Intent): Boolean {
+        clearSummary()
+        operator?.finish("접근성 연결이 해제됐어요.")
+        walk?.finish("접근성 연결이 해제됐어요.")
         companionView?.finish("접근성 연결이 해제됐어요.")
         run?.finish("접근성 연결이 해제됐어요.")
-        if (bound === this) bound = null
+        if (bound === this) connection = null
         main.removeCallbacksAndMessages(null)
         return super.onUnbind(intent)
     }
     override fun onDestroy() {
+        clearSummary()
+        operator?.finish("서비스를 종료했어요.")
+        walk?.finish("서비스를 종료했어요.")
         companionView?.finish("서비스를 종료했어요.")
         run?.finish("서비스를 종료했어요.")
-        if (bound === this) bound = null
+        if (bound === this) connection = null
         super.onDestroy()
     }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -91,7 +206,7 @@ class GuideService : AccessibilityService() {
     }
 
     private fun beginRun(host: Activity, goals: List<Goal>, opts: Options): String? {
-        if (run != null || companionView != null || goals.size !in 1..5) return "진행 중인 작업을 먼저 중지하세요."
+        if (occupied() || goals.size !in 1..5) return "진행 중인 작업을 먼저 중지하세요."
         val destinations = goals.map { target(it) ?: return "${it.title}에 필요한 앱을 찾지 못했어요." }
         val s = Session(goals, destinations, opts)
         feedback = null

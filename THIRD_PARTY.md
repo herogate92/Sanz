@@ -1,8 +1,8 @@
 # Third-party components · 외부 구성요소
 
-SANZ uses [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) for on-device inference, AndroidX for Android integration and Kotlin for the app. The tables below identify the resolved dependencies from the Android Gradle Plugin's release report for version 1.5.1, including metadata and compatibility artifacts.
+SANZ uses [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) for on-device inference, AndroidX for Android integration and Kotlin for the app. The table lists dependencies from the Gradle release runtime report for SANZ 2.10.0, including metadata and compatibility artifacts.
 
-샌즈 1.5.1 빌드에 사용한 외부 구성요소를 기록했습니다. 목록에는 호환성 및 의존성 관리용 항목도 있습니다. 각 프로젝트의 저작권과 라이선스는 원 배포처에서 확인할 수 있습니다.
+샌즈 2.10.0 빌드에 사용한 외부 구성요소를 기록했습니다. 목록에는 호환성 및 의존성 관리용 항목도 있습니다. 각 프로젝트의 저작권과 라이선스는 원 배포처에서 확인할 수 있습니다.
 
 | Maven group | Artifacts | Version |
 |---|---|---|

@@ -31,7 +31,10 @@ class InquiryActivity: Activity() {
     private var original:Bitmap?=null
     private var encoded:ByteArray?=null
     private var job:LocalModel.Job?=null
-    private var previous:String?=null
+    private val conversation = QuestionLog()
+    private lateinit var history: Button
+    private lateinit var records: android.widget.LinearLayout
+    private var compare: Button? = null
     private val actions=mutableListOf<View>()
     private val expiry=object:Runnable {
         override fun run() {
@@ -53,7 +56,7 @@ class InquiryActivity: Activity() {
         voice=KoreanVoice(this,::heard)
         with(ui) {
             privateScreen()
-            if(!live) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             body.put(row().apply {
                 put(text(if(live) "화면에 질문" else "이미지 질문",24,"#152C2B",true),weight=1f)
                 put(button(if(live) "돌아가기" else "닫기",white) { exit(Reply.Return) },wrap=true)
@@ -78,6 +81,17 @@ class InquiryActivity: Activity() {
                 visibility=if(text.isEmpty()) View.GONE else View.VISIBLE
             }
             body.put(result,12)
+            history = button("대화 기록",white) {
+                val open = records.visibility != View.VISIBLE
+                records.visibility = if (open) View.VISIBLE else View.GONE
+                updateHistory()
+            }
+            history.visibility = View.GONE
+            actions.add(history)
+            body.put(history,8)
+            records = stack(true).apply { visibility = View.GONE }
+            body.put(records,6)
+            session?.history?.forEach { conversation.add(it.question, it.answer) }
             body.put(stack(true).apply {
                 put(text(if(live) "같은 앱으로 돌아가 새로 확인할게요." else "궁금한 점을 물어보세요.",15,dark,true))
                 edit=entry(if(live) "타이머 버튼이 어디 있어?" else "어떤 화면인지 알려 줘",80)
@@ -98,7 +112,10 @@ class InquiryActivity: Activity() {
             body.put(row().apply {
                 examples.forEachIndexed {i,(name,q) ->
                     val action=button(name,white) { ask(q) }
-                    if(live && i==2 && session?.earlier==null) action.visibility=View.GONE
+                    if(live && i==2) {
+                        compare = action
+                        if (session?.earlier==null) action.visibility=View.GONE
+                    }
                     actions.add(action)
                     put(action,weight=1f,gap=if(i>0) 6 else 0)
                 }
@@ -123,7 +140,35 @@ class InquiryActivity: Activity() {
             }
             setContentView(scroll)
         }
+        updateHistory()
         if(live) line.post(expiry) else loadFile()
+    }
+
+    private fun updateHistory(): Unit = with(ui) {
+        val entries = conversation.entries
+        val open = records.visibility == View.VISIBLE && entries.isNotEmpty()
+        records.removeAllViews()
+        history.visibility = if (entries.isEmpty()) View.GONE else View.VISIBLE
+        records.visibility = if (open) View.VISIBLE else View.GONE
+        history.text = if (open) "대화 기록 접기" else "대화 기록   ·   ${entries.size}개"
+        if (open) {
+            records.put(text("최근 6개까지 이 화면에서만 보관해요.", 13))
+            entries.asReversed().forEach { turn ->
+                records.put(text(turn.question, 14, dark, true), 14)
+                records.put(text(turn.answer, 15, "#142F2C"), 4)
+            }
+            records.put(button("대화 지우기", "#FCEAE5", "#91302C") {
+                if (job == null && !voice.active) {
+                    if (live) GuideService.forget(id)
+                    conversation.clear()
+                    compare?.visibility = View.GONE
+                    result.text = ""
+                    result.visibility = View.GONE
+                    line.text = "대화를 지웠어요. 새로 질문해 주세요."
+                    updateHistory()
+                }
+            }, 14)
+        }
     }
 
     private fun loadFile() {
@@ -149,6 +194,10 @@ class InquiryActivity: Activity() {
     }
 
     private fun lock() {
+        if ((voice.active || job != null) && records.visibility == View.VISIBLE) {
+            records.visibility = View.GONE
+            updateHistory()
+        }
         val active=voice.active
         val ready=live || encoded!=null
         val allow=ready && job==null && !active
@@ -179,7 +228,7 @@ class InquiryActivity: Activity() {
         lock()
         line.text="이미지를 확인하고 있어요…"
         val gpu=getSharedPreferences("options",MODE_PRIVATE).getBoolean("gpu",false)
-        val prompt=CompanionPolicy.picturePrompt(q,previous)
+        val prompt=conversation.picturePrompt(q)
         LocalModel.worker.execute {
             val answer=runCatching {
                 LocalModel.infer(File(noBackupFilesDir,LocalModel.FILE),cacheDir,prompt,gpu,bytes,request,maxTokens=96)
@@ -192,7 +241,8 @@ class InquiryActivity: Activity() {
                 val reply=answer?.code?.let(CompanionPolicy::answer)
                 if(reply==null) line.text="확인하기 어렵습니다. 질문을 다르게 해 보세요."
                 else {
-                    previous=reply
+                    conversation.add(q, reply)
+                    updateHistory()
                     result.text=getString(R.string.qa_result,q,reply)
                     result.visibility=View.VISIBLE
                     edit.setText("")
@@ -249,6 +299,7 @@ class InquiryActivity: Activity() {
         super.onStop()
     }
     override fun onDestroy(){
+        conversation.clear()
         if(::line.isInitialized) line.removeCallbacks(expiry)
         cancel()
         if(::picture.isInitialized) picture.setImageDrawable(null)

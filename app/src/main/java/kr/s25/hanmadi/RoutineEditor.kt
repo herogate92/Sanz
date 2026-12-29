@@ -7,8 +7,8 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 
-class RoutineEditor(private val host:Activity, initial:String, private val review:(String)->Unit) {
-    private val draft=RoutineDraft(initial)
+class RoutineEditor(private val host:Activity, initial:String, private val apps: AppCatalog, private val review:(String)->Unit) {
+    private val draft=RoutineDraft(initial, apps)
     private val ui=Panel(host)
     private val sheet=Dialog(host,R.style.AppTheme)
     private lateinit var rows:LinearLayout
@@ -79,15 +79,22 @@ class RoutineEditor(private val host:Activity, initial:String, private val revie
     }
 
     private fun choose() {
-        val kinds=arrayOf("시계 탭","계산기","설정 열기","앱 열기","디스플레이 스크롤","도시 연습장","직접 입력")
+        val kinds=arrayOf("시계 탭","계산기","설정 열기","설치된 앱 열기","디스플레이 스크롤","도시 연습장","직접 입력","기본 앱 열기")
         AlertDialog.Builder(host).setTitle("추가할 작업").setItems(kinds) { _,which->
             when(which) {
                 0 -> pick(TabName.entries.map(Goal::Tab))
                 1 -> custom("계산기에서 12 더하기 7 계산해 줘")
                 2 -> pick(Destination.entries.filter { it.settings }.map(Goal::Open))
-                3 -> pick(Destination.entries.filterNot { it.settings }.map(Goal::Open))
+                7 -> pick(Destination.entries.filterNot { it.settings }.map(Goal::Open))
                 4 -> pick(listOf(Goal.Scroll(1),Goal.Scroll(2)))
                 5 -> pick(Routes.cities.map(Goal::Find))
+                3 -> AppPicker.show(host, apps) { app ->
+                    val line = RoutineDraft.sentence(Goal.Open(app))
+                    val target = (RoutineDraft.goals(line, apps).singleOrNull() as? Goal.Open)?.target
+                    if (target == app || (target == Destination.CALCULATOR &&
+                        Launchers.calculator(host).component?.packageName == app.pkg)) append(line)
+                    else note.text = "이 이름으로 앱을 구분할 수 없어요. 홈의 ‘설치된 앱’에서 직접 선택하세요."
+                }
                 else -> custom("")
             }
         }.setNegativeButton("취소",null).show()

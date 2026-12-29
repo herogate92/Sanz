@@ -14,7 +14,7 @@ object CompanionPolicy {
         return maxOf(1,(w*scale).toInt()) to maxOf(1,(h*scale).toInt())
     }
     private val personal=Regex("[0-9]{6,}|[\\w.+-]+@[\\w.-]+|\\d{2,3}[- ]\\d{3,4}[- ]\\d{4}")
-    private fun safeText(text:String)=!personal.containsMatchIn(text) &&
+    internal fun safeText(text:String)=!personal.containsMatchIn(text) &&
         text.none { it in '\u202A'..'\u202E' || it in '\u2066'..'\u2069' }
     fun valid(q: String) = q.isNotBlank() && WatchPolicy.question(q) &&
         !q.contains("://") && !q.contains("<|") && !q.contains("|>") &&
@@ -96,7 +96,8 @@ class AskTicket(private val deadline:Long) {
     fun clear() { current=0L }
 }
 
-data class Inquiry(val id:Long, val app:String, val buttons:List<String>, val previous:String?, val earlier:String?, val deadline:Long)
+data class Inquiry(val id:Long, val app:String, val buttons:List<String>, val previous:String?,
+                   val earlier:String?, val deadline:Long, val history:List<Exchange>)
 sealed class Reply {
     data class Ask(val question:String):Reply()
     data class Point(val label:String):Reply()

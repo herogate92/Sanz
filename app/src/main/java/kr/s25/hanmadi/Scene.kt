@@ -1,5 +1,34 @@
 package kr.s25.hanmadi
 
+/** Compare each visible source separately, so a changed button or line cannot
+ * be averaged away by the rest of a large page. Never persist pixel buffers. */
+internal class WindowSample(val width: Int, val height: Int, val regions: List<IntArray>) {
+    fun matches(other: WindowSample, scene: Scene): Boolean =
+        width == other.width && height == other.height && regions.isNotEmpty() &&
+            regions.size == other.regions.size &&
+            regions.indices.all { scene.close(regions[it],other.regions[it]) }
+
+    companion object {
+        fun sample(pixels: IntArray, width: Int, height: Int, focus: FrameFocus): WindowSample {
+            require(width > 0 && height > 0 && pixels.size == width * height)
+            fun point(from: Int, until: Int, index: Int, steps: Int, extent: Int, size: Int): Int {
+                val center = from + (until-from) * (index + 0.5) / steps
+                return (center * size / extent).toInt().coerceIn(0,size-1)
+            }
+            val grids = focus.boxes.map { box ->
+                // Same 640 samples and luminance tolerance as Scene, arranged for a line of text.
+                IntArray(640) { i ->
+                    val x = point(box.left,box.right,i%40,40,focus.width,width)
+                    val y = point(box.top,box.bottom,i/40,16,focus.height,height)
+                    val c = pixels[y*width+x]
+                    (((c ushr 16) and 255)*3 + ((c ushr 8) and 255)*6 + (c and 255))/10
+                }
+            }
+            return WindowSample(width,height,grids)
+        }
+    }
+}
+
 /** Compare a 20 by 32 luminance grid. A new view must be stable for two frames. */
 class Scene {
     private var prior: IntArray? = null
@@ -38,7 +67,7 @@ class Scene {
         if (!keepCaptions) { labeled=null;latest=null;earlier=null }
         ++revision
     }
-    private fun close(a: IntArray?, b: IntArray): Boolean {
+    internal fun close(a: IntArray?, b: IntArray): Boolean {
         if (a == null) return false
         var changed = 0
         for (i in b.indices) if (kotlin.math.abs(a[i] - b[i]) >= 15 && ++changed >= 11) return false
@@ -51,7 +80,8 @@ object WatchPolicy {
     private val privateText = Regex("비밀번호|인증번호|로그인|본인인증|보안코드|계좌번호|카드번호|결제하기|송금|패스워드|암호입력|password|sign[ -]?in|login|verificationcode|securitycode|one.timecode|creditcard|passcode|cvv")
     fun eligible(pkg: String, label: String) = pkg.isNotBlank() && pkg != "android" && label.isNotBlank() &&
         !sensitive.containsMatchIn((pkg+" "+label).lowercase().replace(" ",""))
-    fun blocked(text: String) = text.length > 2048 || privateText.containsMatchIn(text.lowercase().replace(Regex("\\s+"),""))
+    fun blocked(text: String, maxLength: Int = 2048) = text.length > maxLength ||
+        privateText.containsMatchIn(text.lowercase().replace(Regex("\\s+"),""))
     fun question(value: String): Boolean = value.length <= 80 && value.none(Char::isISOControl) && !blocked(value)
     fun caption(raw: String): String? {
         val s = raw.trim().replace(Regex("\\s+")," ").removePrefix("답변: ").trim()

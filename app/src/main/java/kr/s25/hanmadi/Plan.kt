@@ -2,7 +2,11 @@ package kr.s25.hanmadi
 
 /** The only actions understood by the executor. No URI, key sequence or package comes from a model. */
 sealed class Plan(val title: String, val detail: String) {
-    data class Direct(val target: Destination) : Plan("${target.title} 열기", "이 화면을 열기만 해요. 앱 안에서 누르거나 입력하지 않아요.")
+    data class Control(val mission: AppMission, val setup: ControlSetup = ControlSetup.READY) :
+        Plan("Gemma · ${mission.app.title} 조작", mission.detail) {
+        fun mayStart(current: ControlSetup) = setup == ControlSetup.READY && current == ControlSetup.READY
+    }
+    data class Direct(val target: OpenTarget) : Plan("${target.title} 열기", target.description)
     data class Route(val goals: List<Goal>) : Plan(
         goals.joinToString(" → ") { it.title },
         goals.mapIndexed { i, goal -> "${i + 1}. ${goal.detail}" }.joinToString("\n")
@@ -42,23 +46,23 @@ object Planner {
     }
     private val openRule = Regex("(계산기|디스플레이|화면밝기|와이파이|wi-?fi)(?:설정)?(?:화면)?(?:을|를)?(?:열어|켜|실행해|보여)(?:줘|주세요)?")
     private val excluded = Regex("취소|정지|잠깐|그만|중단|멈춰|말고|말아|마세요|하지마|지마|싫어|안해|말자|말라고|말구|아니|멈추|중지|결제|송금|비밀번호|인증번호|전송|삭제|보내|구매|초기화|설치|계좌")
-    private fun compact(input: String) = input.lowercase().replace(Regex("\\s+"), "").trimEnd('.', '?', '!')
+    internal fun compact(input: String) = input.lowercase().filterNot(Char::isWhitespace).trimEnd('.', '?', '!')
     fun allowed(input: String): Boolean {
         if (input.length !in 1..MAX_INPUT || input.isBlank() || input.any { it.isISOControl() }) return false
         val value = compact(input)
         return value.isNotEmpty() && !excluded.containsMatchIn(value)
     }
 
-    fun example(input: String): Plan? {
+    fun example(input: String, apps: AppCatalog = AppCatalog.EMPTY): Plan? {
         if (!allowed(input)) return null
         val value = compact(input)
-        Routes.parse(input)?.let { return it }
+        Routes.parse(input, apps)?.let { return it }
         spokenDigit(value)?.let { return Plan.Digit(it) }
         return when (openRule.matchEntire(value)?.groupValues?.get(1)) {
             "계산기" -> Plan.Calculator
             "디스플레이", "화면밝기" -> Plan.Display
             "와이파이", "wifi", "wi-fi" -> Plan.Wifi
-            else -> Destination.parse(value)?.let { Plan.Direct(it) }
+            else -> apps.resolve(value)?.let { Plan.Direct(it) }
         }
     }
 

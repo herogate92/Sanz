@@ -5,8 +5,6 @@ import android.app.Activity
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
@@ -54,6 +52,7 @@ class LiveView(
     private val handler = Handler(Looper.getMainLooper())
     private val wm = host.getSystemService(WindowManager::class.java)
     private val scene = Scene()
+    private val conversation = QuestionLog()
     private val start = SystemClock.elapsedRealtime()
     private var ended = false
     private var paused = false
@@ -80,6 +79,13 @@ class LiveView(
         return VisibleButtons.collect(root,area.width(),area.height())
     }
     fun inquiry(id:Long)=pending?.takeIf { !ended && it.id==id && ticket.active(id,SystemClock.elapsedRealtime()) }
+    fun forget(id: Long) {
+        val session = inquiry(id) ?: return
+        conversation.clear()
+        scene.reset()
+        contextAnswer = null
+        pending = session.copy(previous = null, earlier = null, history = emptyList())
+    }
     fun answer(id:Long,reply:Reply) {
         val now=SystemClock.elapsedRealtime()
         val session=inquiry(id) ?: return
@@ -97,7 +103,8 @@ class LiveView(
             if(!unlocked() || root==null || root.packageName?.toString()!=app.pkg || root.windowId!=windowId || !inspect(root))
                 return finish("같은 화면을 확인할 수 없어 종료했어요.")
             val id=ticket.issue(SystemClock.elapsedRealtime()) ?: return
-            pending=Inquiry(id,app.label,ButtonMap.choices(buttons(root)),scene.latest,scene.previousScreen(),start+CompanionPolicy.SESSION)
+            pending=Inquiry(id,app.label,ButtonMap.choices(buttons(root)),scene.latest,scene.previousScreen(),
+                start+CompanionPolicy.SESSION,conversation.entries)
             reset(keepCaptions=true)
             panel.visibility=android.view.View.GONE
             host.startActivity(Intent(host,InquiryActivity::class.java).putExtra("inquiry",id)
@@ -186,6 +193,7 @@ class LiveView(
     }
 
     private fun reset(keepCaptions:Boolean=false) {
+        if (!keepCaptions) conversation.clear()
         pointer.clear()
         followup=null
         contextAnswer=null
@@ -267,7 +275,7 @@ class LiveView(
         grab=shot
         requestedAt=now
         WindowImage.capture(host,windowId,shot) { bytes ->
-            val grid=bytes?.let { runCatching { brightness(it) }.getOrNull() }
+            val grid=bytes?.let { runCatching { WindowImage.brightness(it) }.getOrNull() }
             handler.post {
                 if(ended || grab!==shot || paused) { bytes?.fill(0); return@post }
                 grab=null
@@ -285,19 +293,6 @@ class LiveView(
                 if(ready && inference==null) describe(bytes) else bytes.fill(0)
             }
         }
-    }
-    private fun brightness(bytes:ByteArray):IntArray {
-        val image=checkNotNull(BitmapFactory.decodeByteArray(bytes,0,bytes.size))
-        val small=Bitmap.createScaledBitmap(image,20,32,true)
-        val pixels=IntArray(640)
-        small.getPixels(pixels,0,20,0,0,20,32)
-        if (image!==small) image.recycle()
-        small.recycle()
-        for(i in pixels.indices) {
-            val c=pixels[i]
-            pixels[i]=(Color.red(c)*3+Color.green(c)*6+Color.blue(c))/10
-        }
-        return pixels
     }
     private fun describe(bytes:ByteArray) {
         val job=LocalModel.Job()
@@ -326,6 +321,7 @@ class LiveView(
                     else summary.text="화면을 다시 확인하고 있어요."
                 } else {
                     scene.sent(answer)
+                    conversation.add(followup ?: question.ifBlank { "화면 설명" }, answer)
                     ++answers
                     followup=null
                     contextAnswer=null

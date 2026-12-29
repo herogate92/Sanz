@@ -1,10 +1,35 @@
 package kr.s25.hanmadi
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.provider.Settings
+import java.text.Collator
+import java.util.Locale
 
 object Launchers {
+    @Suppress("DEPRECATION")
+    private fun entries(c: Context, pkg: String? = null): List<LauncherApp> {
+        val pm = c.packageManager
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg)
+        return pm.queryIntentActivities(intent, 0).mapNotNull { info ->
+            val activity = info.activityInfo ?: return@mapNotNull null
+            if (!activity.exported || activity.packageName == c.packageName ||
+                activity.permission?.let { c.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED } == true)
+                return@mapNotNull null
+            val title = runCatching { info.loadLabel(pm).toString() }.getOrNull()
+                ?.filterNot { it.isISOControl() || it.category == CharCategory.FORMAT }
+                ?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            LauncherApp(title, activity.packageName, activity.name)
+        }
+    }
+
+    fun catalog(c: Context): AppCatalog {
+        val collator = Collator.getInstance(Locale.KOREAN)
+        return AppCatalog(entries(c).sortedWith(compareBy(collator) { it.title }))
+    }
+
     fun calculator(c: Context): Intent {
         if (c.getSharedPreferences("options",Context.MODE_PRIVATE).getBoolean("pad", false))
             return Intent(c,PadActivity::class.java)
@@ -14,7 +39,13 @@ object Launchers {
         return external ?: Intent(c,PadActivity::class.java)
     }
 
-    fun intent(c: Context, dest: Destination): Intent? {
+    fun intent(c: Context, dest: OpenTarget): Intent? {
+        if (dest is LauncherApp) {
+            // Bind approval to the same label and exported launcher, even after an app update.
+            if (dest !in entries(c, dest.pkg)) return null
+            return Intent.makeMainActivity(ComponentName(dest.pkg, dest.activity))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        }
         if(dest==Destination.CALCULATOR) return calculator(c)
         val settings = when (dest) {
             Destination.WIFI -> Settings.ACTION_WIFI_SETTINGS
