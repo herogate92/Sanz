@@ -49,7 +49,7 @@ class MainActivity : Activity() {
                 ui.showChat()
             }
         }
-        ui.onText = { if (available()) { fill(it); preview() } }
+        ui.onText = { if (available()) { fill(it); preview(shortcut = it in Planner.samples) } }
         ui.onApp = { if (available()) selectApp(it) }
         ui.onAppAction = { app, action -> if (available() && app == conversation.app) appAction(app,action) }
         ui.appChip.setOnClickListener { chooseApp() }
@@ -161,7 +161,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ui = Screen(this)
-        voice = KoreanVoice(this, ::heard)
+        voice = KoreanVoice(this, ::heard, level = ui::voiceLevel, transcribing = ui::transcribing)
         gemma = model.isFile && prefs.getBoolean("gemma", false)
         bindNavigation()
         ui.observe.setOnClickListener { chooseView(conversation.app) }
@@ -204,6 +204,8 @@ class MainActivity : Activity() {
         }
         ui.modelVoice.isChecked = prefs.getBoolean("modelVoice", true)
         ui.modelVoice.setOnCheckedChangeListener { _, enabled -> prefs.edit().putBoolean("modelVoice", enabled).apply() }
+        ui.voiceAction.isChecked = prefs.getBoolean("voiceAction", false)
+        ui.voiceAction.setOnCheckedChangeListener { _, enabled -> prefs.edit().putBoolean("voiceAction",enabled).apply() }
         ui.pad.isChecked = prefs.getBoolean("pad",false)
         ui.pad.setOnCheckedChangeListener { _, enabled -> prefs.edit().putBoolean("pad", enabled).apply() }
         ui.gpu.isChecked = prefs.getBoolean("gpu", false)
@@ -276,7 +278,7 @@ class MainActivity : Activity() {
         ui.check.setOnClickListener { preview() }
         ui.voice.setOnClickListener { microphone() }
         ui.examples.forEachIndexed { i, item ->
-            item.setOnClickListener { ui.closeTools(); fill(Planner.samples[i]); preview() }
+            item.setOnClickListener { ui.closeTools(); fill(Planner.samples[i]); preview(shortcut = true) }
         }
         ui.reject.setOnClickListener { resetPreview(); ui.answer("취소했어요. 실행한 작업은 없어요.") }
         ui.execute.setOnClickListener { execute() }
@@ -340,24 +342,28 @@ class MainActivity : Activity() {
         }
         val targets = AppCatalog(apps.entries.filter(AppMission::eligible))
         if (targets.entries.isEmpty()) return resetPreview("조작할 수 있는 앱을 찾지 못했어요.")
-        AppPicker.show(this,targets,control=true,select=::askGoal)
+        AppPicker.show(this,targets,control=true) { askGoal(it) }
     }
 
-    private fun askGoal(app: LauncherApp) {
+    private fun askGoal(app: LauncherApp, initial: String = "") {
         if (!foreground || isDestroyed || busy || voice.active) return
-        val field = Panel(this).entry("예) 고양이 검색해 줘",80)
+        val field = Panel(this).entry("원하는 결과를 말하듯 입력하세요",Planner.MAX_INPUT)
+        field.setText(initial)
+        field.setSelection(field.length())
         val dialog = AlertDialog.Builder(this).setTitle("${app.title}에서 무엇을 할까요?")
             .setMessage(if (ReadingPosition.supported(app.pkg))
                 "기사나 책을 첫 화면에 열어 둔 뒤 ‘현재 글 전체 요약해 줘’라고 요청하세요. 같은 글을 읽고 한 문단으로 정리해 드려요."
-            else "‘달빛 검색하고 달빛 이야기 열고 전체 요약해 줘’라고 한 번만 요청하세요. 같은 글을 끝까지 읽고 한 문단으로 정리해 드려요. ‘요약해 줘’는 현재 화면만 읽어요. ‘인기 탭 열어 줘’도 가능해요. 전송·결제·삭제는 지원하지 않아요.")
+            else "Gemma가 실제 화면에서 다음 동작을 정해요. 메시지는 받는 사람과 내용을 함께 적어 주세요. 전송 직전에 다시 확인해요.")
             .setView(field).setNegativeButton("취소",null).setPositiveButton("작업 확인",null).show()
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            val mission = AppMission.create(app,field.text.toString())
-            if (mission == null) field.error = "민감한 정보 없이 화면 이동이나 검색을 요청하세요."
-            else {
-                dialog.dismiss()
-                reviewControl(mission, true)
+            val request = field.text.toString().trim()
+            if (!PhoneTools.valid(request)) {
+                field.error = "결제, 삭제, 인증 정보 없이 할 일을 적어 주세요."
+                return@setOnClickListener
             }
+            dialog.dismiss()
+            sent("${app.title} · $request")
+            offerPhone(app,request)
         }
     }
 
@@ -374,7 +380,7 @@ class MainActivity : Activity() {
         hideKeyboard()
         resetPreview()
         RoutineEditor(this,initial,apps) { command ->
-            if(foreground && !isDestroyed) {fill(command);preview()}
+            if(foreground && !isDestroyed) {fill(command);preview(shortcut=true)}
         }.show()
     }
 
@@ -478,7 +484,7 @@ class MainActivity : Activity() {
             return
         }
         RoutineLibrary(this, book, { command ->
-            if (foreground && !isDestroyed) { fill(command); preview() }
+            if (foreground && !isDestroyed) { fill(command); preview(shortcut=true) }
         }) { commands, names ->
             persist(commands, names)
             resetPreview(if (commands.size < book.commands.size) "루틴을 삭제했어요." else "루틴 이름을 저장했어요.")
@@ -537,11 +543,81 @@ class MainActivity : Activity() {
     }
 
 
-    private fun preview() {
+    private fun offerPhone(app: LauncherApp, request: String) {
+        present(review.invalidate(),Plan.Phone(PhoneTask(app,request),readiness()),"앱과 요청을 확인해 주세요.")
+    }
+
+    private fun choosePhoneTarget(request: String) {
+        val possible = AppCatalog(apps.entries.filter(AppMission::eligible))
+        if (possible.entries.isEmpty()) return resetPreview("조작할 수 있는 앱이 없어요.")
+        AppPicker.show(this,possible,control=true) { app -> if (available()) askGoal(app,request) }
+    }
+
+    /** Free speech and typed goals go to the model before legacy command matching. */
+    private fun routePhone(request: String, spoken: Boolean) {
+        val catalog = apps
+        val directory = PhoneDirectory(catalog,conversation.app,request)
+        val job = LocalModel.Job()
+        val gpu = ui.gpu.isChecked
+        currentJob = job
+        busy = true
+        ui.lock(true)
+        ui.status.setText(R.string.phone_planning)
+        ui.status.visibility = View.VISIBLE
+        ui.revealPreview()
+        LocalModel.worker.execute {
+            val result = runCatching {
+                var answer: PhoneRoute = PhoneRoute.Ask
+                for (page in directory.pages) {
+                    val code = LocalModel.infer(model,cacheDir,directory.prompt(page),gpu,null,job,
+                        maxTokens=16,visionReady=true,appControl=true).code
+                    answer = directory.decode(page,code)
+                    if (answer != PhoneRoute.Ask) break
+                }
+                answer
+            }
+            runOnUiThread {
+                if (isDestroyed || currentJob !== job) return@runOnUiThread
+                currentJob=null
+                busy=false
+                ui.lock(false)
+                if (!foreground || job.cancelled) return@runOnUiThread
+                resetPreview()
+                when (val route = result.getOrNull()) {
+                    is PhoneRoute.Target -> {
+                        val target = route.app
+                        if (target !in apps.entries || apps.named(target.title).size > 1)
+                            return@runOnUiThread choosePhoneTarget(request)
+                        if (route.launchOnly && catalog.matches(Planner.compact(request)).singleOrNull()==target)
+                            present(review.invalidate(),Plan.Direct(target),"실행할 앱을 확인하세요.")
+                        else offerPhone(target,request)
+                        if (PhoneTools.canStart(spoken,ui.voiceAction.isChecked,request,catalog,target,review.plan,readiness()))
+                            execute()
+                    }
+                    else -> {
+                        // Configured routes, conversation and accessibility-free launches stay available.
+                        if ((route == PhoneRoute.Chat && catalog.mentioned(request).isEmpty() && !PhoneTools.sendRequested(request)) ||
+                            Planner.example(request,catalog) != null) {
+                            preview(shortcut=true,alreadySent=true)
+                        } else if (route != null && catalog.mentioned(request).singleOrNull()?.let(AppMission::eligible)==true) {
+                            // Only offer a reviewed session. An unrecognized model response never executes.
+                            offerPhone(catalog.mentioned(request).single(), request)
+                        } else {
+                            ui.answer(if (route == null) "모델을 실행할 수 없어요. 설정에서 모델을 확인하세요."
+                                else "앱과 할 일을 더 알려 주세요. 앱을 고르면 요청을 이어서 편집할 수 있어요.")
+                            if (route != null) choosePhoneTarget(request)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun preview(shortcut: Boolean = false, alreadySent: Boolean = false, spoken: Boolean = false) {
         if (!available()) return
         ui.closeTools()
         hideKeyboard()
-        val original = ui.command.text.toString().trim()
+        val original = if (alreadySent) submitted else ui.command.text.toString().trim()
         resetPreview()
         if (original.isEmpty()) return resetPreview("메시지를 입력하거나 +에서 명령 예시를 골라 주세요.")
         val app = conversation.app
@@ -554,13 +630,19 @@ class MainActivity : Activity() {
             reply(original,response)
             return
         }
+        if (!shortcut && gemma && android.os.Build.VERSION.SDK_INT >= 34 &&
+            PhoneTools.valid(original) && "루틴" !in original && conversation.changeSearch(original)==null &&
+            conversation.contextual(original)==null) {
+            sent(original)
+            return routePhone(original,spoken)
+        }
         if (!Planner.allowed(original)) {
             resetPreview("이 요청은 실행할 수 없어요. 민감한 정보 없이 입력해 주세요.")
             return
         }
         if (app!=null && Planner.compact(original) in listOf("열어줘","열어주세요","앱열어줘") &&
             conversation.contextual(original)==null) return direct(app)
-        sent(original)
+        if (!alreadySent) sent(original)
         val input = conversation.contextual(original) ?: original
         if (input != original && input.length <= Planner.MAX_INPUT) submitted = input
         val known = Planner.example(input, apps)
@@ -662,6 +744,7 @@ class MainActivity : Activity() {
         val search=(plan as? Plan.Control)?.mission?.takeIf { it.searchOnly }
         val guidance=when {
             search!=null -> "검색 결과에서 멈출게요. 검색어가 앱에 전달되고 기록에 남을 수 있어요."
+            plan is Plan.Phone -> "${plan.task.app.title} 화면을 보면서 진행할게요."
             plan is Plan.Control -> "선택한 앱에서 할 일을 확인해 주세요."
             plan.steps().any { it !is Goal.Open } -> "직접 따라 하거나 자동 실행할 수 있어요."
             else -> "열 화면을 확인해 주세요."
@@ -684,7 +767,7 @@ class MainActivity : Activity() {
         val steps = plan.steps()
         ui.teach.visibility = if (steps.any { it !is Goal.Open }) View.VISIBLE else View.GONE
         ui.teachNote.visibility = ui.teach.visibility
-        val controlSetup = (plan as? Plan.Control)?.setup
+        val controlSetup = (plan as? Plan.Control)?.setup ?: (plan as? Plan.Phone)?.setup
         val needsAccess = steps.isNotEmpty() && !GuideService.available()
         ui.resultBody.text = buildString {
             if (search!=null) {
@@ -744,6 +827,13 @@ class MainActivity : Activity() {
         if (steps.isNotEmpty() && !GuideService.available()) { options(true); return }
         try {
             when (plan) {
+                is Plan.Phone -> {
+                    if (readiness() != ControlSetup.READY || plan.setup != ControlSetup.READY) {
+                        setup(readiness())
+                        return
+                    }
+                    GuideService.phone(this,plan.task,apps,ui.gpu.isChecked)?.let { resetPreview(it) }
+                }
                 is Plan.Control -> {
                     // Approval to visit settings is never approval to execute a task.
                     if (!plan.mayStart(readiness())) { setup(plan.setup); return }
@@ -801,7 +891,7 @@ class MainActivity : Activity() {
     }
 
     private fun microphone() {
-        if (voice.active) { voice.stop(); heard(null, "듣기를 중단했습니다."); return }
+        if (voice.active) { stopListening(); return }
         resetPreview()
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC)
@@ -809,15 +899,24 @@ class MainActivity : Activity() {
         }
         hideKeyboard()
         ui.lock(true, listening = true)
-        ui.showChat()
-        ui.status.text = "듣고 있어요. 한국어로 말씀해 주세요."
-        ui.status.visibility = View.VISIBLE
+        if (ui.chatting) {
+            ui.status.text = "듣고 있어요. 한국어로 말씀해 주세요."
+            ui.status.visibility = View.VISIBLE
+            ui.revealPreview()
+        }
         voice.start()
+    }
+
+    private fun stopListening() {
+        voice.stop()
+        if (ui.chatting) heard(null, "듣기를 중단했습니다.") else ui.lock(false)
     }
 
     private fun heard(text: String?, message: String) {
         ui.lock(false)
         if (text != null) fill(text)
+        if (text != null && gemma && available() && android.os.Build.VERSION.SDK_INT >= 34)
+            return preview(spoken=true)
         resetPreview(message)
     }
 
@@ -829,7 +928,14 @@ class MainActivity : Activity() {
             return
         }
         if (requestCode == MIC && results.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
-            ui.voice.post { if (!isDestroyed && hasWindowFocus()) microphone() else if (!isDestroyed) resetPreview("마이크 준비 완료. 마이크 버튼을 눌러 주세요.") }
+            ui.voice.post {
+                if (isDestroyed) return@post
+                when {
+                    hasWindowFocus() -> microphone()
+                    ui.chatting -> resetPreview("마이크 준비 완료. 마이크 버튼을 눌러 주세요.")
+                    else -> Toast.makeText(this, "마이크가 준비됐어요. 구체를 눌러 말씀해 주세요.", Toast.LENGTH_SHORT).show()
+                }
+            }
         } else if (requestCode == MIC) resetPreview("마이크 없이도 글자로 입력할 수 있어요.")
     }
 
@@ -950,7 +1056,7 @@ class MainActivity : Activity() {
     @Deprecated("Handles settings inside this single activity")
     override fun onBackPressed() {
         when {
-            voice.active -> { voice.stop(); heard(null, "듣기를 중단했습니다.") }
+            voice.active -> stopListening()
             busy -> { resetPreview("진행 중인 결과를 무시합니다."); moveTaskToBack(true) }
             ui.options.visibility == View.VISIBLE -> options(false)
             review.plan != null -> resetPreview("취소했습니다.")

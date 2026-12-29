@@ -136,7 +136,7 @@ class Screen(private val host: Activity) {
     val apps=tool("설치된 앱",R.drawable.ic_sanz_apps)
     val wave=tool("음성 파일",R.drawable.ic_sanz_mic)
     val picture=tool("이미지 질문",R.drawable.ic_sanz_image)
-    val control=tool("Gemma로 앱 조작",R.drawable.ic_sanz_touch)
+    val control=tool("폰 조작 · 앱 직접 선택",R.drawable.ic_sanz_touch)
     val routines=tool("내 루틴",R.drawable.ic_sanz_routine)
     val compose=tool("루틴 만들기",R.drawable.ic_sanz_plus)
     val observe=heroButton("화면 동행",R.drawable.ic_sanz_scan)
@@ -175,6 +175,7 @@ class Screen(private val host: Activity) {
     val vision=choice("창 이미지로 판단하기")
     val listen=choice("작업 중 음성 개입 허용")
     val modelVoice=choice("Gemma로 한국어 받아쓰기")
+    val voiceAction=choice("말한 앱에서 바로 시작")
     val pad=choice("내장 계산기 우선 사용")
     val accessibility=button("접근성 설정 열기",pale,link)
     val examples=mutableListOf<View>()
@@ -185,7 +186,8 @@ class Screen(private val host: Activity) {
     private val resume=tool("이전 대화 이어가기",R.drawable.ic_sanz_arrow)
     private val dictate=tool("말하기",R.drawable.ic_sanz_mic)
     private var dialog:Dialog?=null
-    private val brandOrb=host.orb()
+    private val motion = OrbMotion()
+    private val brandOrb = OrbView(host, motion, small = true)
     private val mast=label("SANZ",16,white,true).apply { letterSpacing=.18f; gravity=Gravity.CENTER }
     private val chrome=row()
     private val title=row().apply {
@@ -194,7 +196,7 @@ class Screen(private val host: Activity) {
         put(mast,width=WRAP_CONTENT)
     }
     private val hero=col().apply { gravity=Gravity.CENTER }
-    private val bigOrb=host.orb().apply {
+    private val bigOrb=OrbView(host, motion).apply {
         isFocusable=true
         importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES
         contentDescription="음성으로 요청하기"
@@ -356,7 +358,7 @@ class Screen(private val host: Activity) {
         options.put(col(18, white).apply {
             put(label("화면 도우미", 19, ink, true))
             put(accessStatus, 6)
-            put(label("승인한 작업에서 버튼 누르기, 입력, 스크롤을 수행해요. ‘Gemma로 앱 조작’은 선택한 앱 창을 이미지로 읽고 검색과 화면 이동을 직접 실행해요. 작업 막대의 중지로 끝낼 수 있어요.", 14, muted), 6)
+            put(label("Gemma가 음성이나 글로 받은 요청에 맞춰 앱을 제안해요. 시작하면 현재 앱 화면을 기기에서 읽고 탭, 입력, 스크롤을 해요. 전송은 따로 확인해요. 작업 막대에서 지시를 바꾸거나 중지할 수 있어요.", 14, muted), 6)
             put(label("화면 동행은 선택한 창만 읽고 질문에 답해요. 버튼 위치 표시 중에는 직접 눌러 주세요.",14,muted),6)
             put(accessibility, 12)
             put(pad, 10)
@@ -370,6 +372,8 @@ class Screen(private val host: Activity) {
             put(getModel, 12)
             put(switchMode, 10)
             put(modelVoice, 6)
+            put(voiceAction, 6)
+            put(label("마이크로 앱 하나를 지정하면 검토 화면 없이 열고 화면을 읽고 조작할 수 있어요. 검색어는 앱에 전달될 수 있어요. 일반 입력·전송·앱 전환은 따로 확인해요.", 13, muted))
             put(gpu, 5)
             put(label("처음에는 CPU를 권장합니다. 가속이 불안정하면 이 옵션을 끄세요.", 13, muted))
             put(vision, 6)
@@ -541,7 +545,6 @@ class Screen(private val host: Activity) {
         appChip.setCompoundDrawablesRelative(picked?.let { appIcon(it,29) }
             ?: host.symbol(R.drawable.ic_sanz_apps,blue,20),null,host.symbol(R.drawable.ic_sanz_next,muted,15),null)
         appChip.compoundDrawablePadding=px(7)
-        headline.text=if(picked==null) "무엇을 도와드릴까요?" else "${picked.title}에서 뭘 해 볼까요?"
         headline.maxLines=2
         headline.ellipsize=TextUtils.TruncateAt.END
         quick.visibility=if(picked==null && !keyboard) View.VISIBLE else View.GONE
@@ -654,7 +657,16 @@ class Screen(private val host: Activity) {
     }
 
     private fun updatePrompt() {
-        suggestion.text=if(hasHistory && selected==null) "이전 대화 이어가기  ↗" else "“$currentExample” ↗"
+        headline.text = when {
+            listening && motion.mode == OrbMotion.Mode.THINKING -> "받아쓰고 있어요"
+            listening -> "듣고 있어요"
+            else -> selected?.let { "${it.title}에서 뭘 해 볼까요?" } ?: "무엇을 도와드릴까요?"
+        }
+        suggestion.text = when {
+            listening -> "구체를 누르면 중단해요"
+            hasHistory && selected == null -> "이전 대화 이어가기  ↗"
+            else -> "“$currentExample” ↗"
+        }
         command.hint=when {
             chatting -> "이어서 물어보세요"
             selected!=null -> "직접 요청하기"
@@ -878,9 +890,27 @@ class Screen(private val host: Activity) {
             chatScroll.scrollTo(0,if(target==null) end else minOf(end,(target.top-px(8)).coerceAtLeast(0)))
         }
     }
+    fun voiceLevel(value: Float) = motion.sample(value)
+
+    fun transcribing() {
+        if (!listening) return
+        motion.mode = OrbMotion.Mode.THINKING
+        if (chatting) status.text = "받아쓰고 있어요."
+        updatePrompt()
+    }
+
     fun lock(value:Boolean,listening:Boolean=false) {
         locked=value
         this.listening=listening
+        motion.mode = when {
+            listening -> OrbMotion.Mode.LISTENING
+            value -> OrbMotion.Mode.THINKING
+            else -> OrbMotion.Mode.IDLE
+        }
+        bigOrb.contentDescription = if (listening) "듣기 중단" else "음성으로 요청하기"
+        bigOrb.restart()
+        brandOrb.restart()
+        updatePrompt()
         fun walk(view:View) {
             if(view is android.view.ViewGroup) {
                 for(n in 0 until view.childCount) walk(view.getChildAt(n))

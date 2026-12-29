@@ -11,8 +11,8 @@ android {
         minSdk 31
         targetSdk 34
         ndk { abiFilters 'arm64-v8a', 'x86_64' }
-        versionCode 31
-        versionName '2.11.0'
+        versionCode 32
+        versionName '2.12.0'
     }
     // The original signing key stays outside the checkout and distributable archives.
     def sanzKey = new File(System.getProperty('user.home'), '.android/sanz/debug.keystore')

@@ -42,7 +42,7 @@ try {
     }
     if ($LASTEXITCODE -ne 0 -or !$badging.Contains("package: name='kr.s25.hanmadi'") -or
         !$badging.Contains("launchable-activity: name='kr.s25.hanmadi.MainActivity'") -or
-        !$badging.Contains("versionName='2.11.0'") -or !$badging.Contains("versionCode='31'") -or
+        !$badging.Contains("versionName='2.12.0'") -or !$badging.Contains("versionCode='32'") -or
         $badging.Contains("application-debuggable") -or !$badging.Contains("'x86_64'") -or
         !$badging.Contains("'arm64-v8a'")) { throw 'Invalid package, ABI or launcher.' }
     $sanzLabel = [string]([char]0xc0cc) + [char]0xc988
@@ -61,7 +61,7 @@ try {
     Write-Output "Non-debuggable personal build, launcher, ABIs, signature and permissions verified. No app installation performed."
     $outDir = Join-Path $root 'releases'
     $null = New-Item -ItemType Directory -Force -Path $outDir
-    $out = Join-Path $outDir 'Sanz-2.11.0.apk'
+    $out = Join-Path $outDir 'Sanz-2.12.0.apk'
     Copy-Item -LiteralPath $apk -Destination $out -Force
     Get-FileHash -LiteralPath $out -Algorithm SHA256 | Format-List
 } finally {

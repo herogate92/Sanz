@@ -2,6 +2,8 @@ package kr.s25.hanmadi
 
 /** The only actions understood by the executor. No URI, key sequence or package comes from a model. */
 sealed class Plan(val title: String, val detail: String) {
+    data class Phone(val task: PhoneTask, val setup: ControlSetup) :
+        Plan("폰 조작 · ${task.app.title}", task.detail)
     data class Control(val mission: AppMission, val setup: ControlSetup = ControlSetup.READY) :
         Plan("Gemma · ${mission.app.title} 조작", mission.detail) {
         fun mayStart(current: ControlSetup) = setup == ControlSetup.READY && current == ControlSetup.READY

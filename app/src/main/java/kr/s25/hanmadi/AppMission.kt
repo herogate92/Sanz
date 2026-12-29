@@ -5,7 +5,7 @@ enum class ControlSetup(val hint: String, val action: String) {
     UNSUPPORTED("앱 조작에는 Android 14 이상이 필요해요.", "확인"),
     IMPORT("앱 조작에 필요한 Gemma 4 E2B 모델을 먼저 가져오세요.", "모델 파일 가져오기"),
     ENABLE("저장된 모델을 사용하려면 Gemma 모드로 전환하세요.", "Gemma로 전환"),
-    ACCESS("접근성 → 설치된 앱에서 ‘샌즈 · 화면 도우미’를 켜세요.", "접근성 설정 열기"),
+    ACCESS("‘샌즈 · 화면 도우미’가 연결되지 않았어요. 접근성 → 설치된 앱에서 켜세요. 이미 켜져 있으면 껐다가 다시 켜세요.", "접근성 설정 열기"),
     READY("앱을 골라 검색하거나 원하는 화면을 열어 보세요.", "조작 시작");
 
     companion object {

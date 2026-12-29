@@ -2,7 +2,8 @@
     <string name="calculator_title">SANZ　·　내장 계산기</string>
     <string name="app_name">샌즈</string>
     <string name="access_name">샌즈 · 화면 도우미</string>
-    <string name="access_description">승인한 작업에서 화면을 읽고 버튼 누르기, 입력, 스크롤을 수행합니다. Gemma 앱 조작은 선택한 앱의 화면을 기기에서 분석해 최대 2분간 이동하고 승인한 검색어를 대상 앱에 전달합니다. 전체 요약을 요청하면 해당 글을 연 뒤 최대 10분간 본문을 아래로 내려 읽습니다. 직접 따라하기는 위치를 안내하고, 화면 동행은 선택한 창을 최대 90초간 읽고 설명합니다. 작업 막대에서 중지할 수 있습니다.</string>
+    <string name="phone_planning">Gemma가 요청과 설치된 앱을 확인하고 있어요.</string>
+    <string name="access_description">승인한 앱의 창 이미지와 버튼 정보를 기기에서 읽고 탭, 입력, 검색, 스크롤, 뒤로 가기를 수행합니다. 폰 조작은 최대 5분간 진행하며 앱 전환, 일반 입력, 메시지 전송, 앱 설치, 화면 위치를 이용한 탭과 밀기 전에 따로 확인합니다. 검색어는 대상 앱에 전달됩니다. 전체 요약에서는 글을 연 뒤 최대 10분간 본문을 읽습니다. 화면 동행은 선택한 창을 최대 90초간 읽고 설명합니다. 작업 막대에서 언제든 중지할 수 있습니다.</string>
     <string name="watch_reading">Gemma가 바뀐 화면을 읽고 있어요…</string>
     <string name="model_space">앱에 복사할 여유 공간이 부족합니다. 2.75 GB 이상 확보하세요.</string>
     <string name="model_copy">기기에서 복사 및 검증 중  ·  %1$d MB</string>

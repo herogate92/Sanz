@@ -49,6 +49,8 @@ class ControlBar(private val host: AccessibilityService, toggle: () -> Unit, spe
     private val mic = speak?.let { button("말하기", "#2055D9", it) }
     private val cancel = button("중지", "#B63243", stop)
 
+    internal fun steering() { mic?.text = "새 지시" }
+
     fun show() {
         val params = WindowManager.LayoutParams(wm.currentWindowMetrics.bounds.width() - px(12), -2, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,

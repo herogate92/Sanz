@@ -11,7 +11,8 @@ import android.speech.SpeechRecognizer
 
 /** Fail closed. Never fall back to the default network-capable speech recognizer. */
 class KoreanVoice(private val context: Context, private val report: (String?, String) -> Unit,
-    private val beginning: () -> Unit = {}, private val partial: (String) -> Unit = {}) {
+    private val beginning: () -> Unit = {}, private val partial: (String) -> Unit = {},
+    private val level: ((Float) -> Unit)? = null, private val transcribing: (() -> Unit)? = null) {
     private var recognizer: SpeechRecognizer? = null
     private val handler = Handler(Looper.getMainLooper())
     private var capture: VoiceCapture? = null
@@ -20,7 +21,7 @@ class KoreanVoice(private val context: Context, private val report: (String?, St
     fun start(duration: Long = 12_000L) {
         stop()
         if (VoiceCapture.enabled(context)) {
-            val session = VoiceCapture(context, beginning) { text, message ->
+            val session = VoiceCapture(context, beginning, level, transcribing) { text, message ->
                 capture = null
                 report(text, message)
             }
@@ -44,9 +45,13 @@ class KoreanVoice(private val context: Context, private val report: (String?, St
             current.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {}
                 override fun onBeginningOfSpeech() { if (recognizer === current) beginning() }
-                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onRmsChanged(rmsdB: Float) {
+                    if (recognizer === current) level?.invoke(OrbMotion.recognizerLevel(rmsdB))
+                }
                 override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() {}
+                override fun onEndOfSpeech() {
+                    if (recognizer === current) transcribing?.invoke()
+                }
                 override fun onPartialResults(partialResults: Bundle?) {
                     if (recognizer === current) partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull()?.let(partial)

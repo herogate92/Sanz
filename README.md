@@ -2,7 +2,7 @@
   <img src="brand/Sanz-Icon-512.png" width="108" alt="SANZ">
 </p>
 
-<h1 align="center">SANZ 2.11 · 샌즈</h1>
+<h1 align="center">SANZ 2.12 · 샌즈</h1>
 
 <p align="center">
   An on-device Android assistant for Korean commands, screen guidance and image questions.
@@ -19,6 +19,8 @@ Ask **“타이머 버튼이 어디 있어?”** (“Where is the timer button?�
 
 The interface, commands and model responses are in **Korean**. The app runs on Android 12 or newer. Live screen guidance needs Android 14 or newer. The APK has no `INTERNET` permission.
 
+> **New in 2.12** · Ask Gemma to work across installed apps. [Phone agent guide in Korean](docs/PHONE-AGENT.ko.md) · [Tests and limits](docs/TESTING.md)
+
 ## Home and conversation
 
 ![Selecting Clock from the home screen and asking about the Timer and Stopwatch tabs](docs/ux-renewal/unified/android.png)
@@ -33,9 +35,9 @@ Open a news article in SAVE or Feeder at the top, or an EPUB in Readest on the f
 
 SANZ can work beside a moving video preview or banner. When there is a single matching search control, tab or requested title, it rechecks that control’s position and appearance before acting. For reading, it checks the article title and visible text regions. It discards an earlier decision if the target moves or the text changes.
 
-Use **전체 보기** to launch an installed app or **+ → Gemma로 앱 조작** to ask Gemma to work inside it. For “고양이 검색하고 고양이 이야기 열어 줘” (search for cats and open the item titled 고양이 이야기), review the search phrase and the requested title separately.
+Use **전체 보기** to find installed apps. Under **+ → 폰 조작 · 앱 직접 선택**, pick one and describe your goal. Gemma proposes one action at a time using the app window and recent results.
 
-If the title is off screen, Gemma can scroll down a recognized result list up to four times. Searching and opening the result have a combined limit of eight actions and two minutes. SANZ opens a title only when exactly one matching control is visible. A repeated page or a change of list stops the search. A search-only request stops at the results.
+The phone agent can misidentify a search result or summarize a partial view. The matching rules and full-document limits below describe the separate guided reader.
 
 Ask “등대 검색하고 등대 이야기 열고 **전체 요약해 줘**” once to search for 등대, open 등대 이야기 and read to the end. After checking the title, SANZ can scroll down inside that article for up to ten minutes. You can pause or stop it from the toolbar. It stops on repeated content or a change of article. If content keeps loading or some text could not be read, the card labels any result **부분 요약** (partial summary).
 
@@ -45,7 +47,7 @@ Ending the request with **요약해 줘** keeps the summary to one visible scree
 
 SANZ uses the title, subtitle and publisher fields that an app exposes through Android accessibility. A subtitle match alone cannot select a row when the fields are distinguishable. SANZ checks the window again before each action.
 
-Choose **+ → Gemma로 앱 조작** and select an app, or type “유튜브에서 고양이 검색해 줘” (search YouTube for cats). Review the app and search phrase, then tap **조작 시작**. Gemma reads the current window on the device and chooses one action at a time. It can tap a navigation control, scroll a list or enter and submit your approved search phrase. The target app receives the phrase and may store it or send it to a server. See the [Korean guide](docs/USAGE.ko.md) for details.
+Ask for a task such as “유튜브에서 고양이 검색해 줘” (search YouTube for cats). Review the app and goal and tap **조작 시작**. Search terms may be logged by the target app. Use **새 지시** to change course or **중지** to stop.
 
 You can also select an app under **전체 보기**, tap **열기** and then **Gemma로 이 앱 조작** and enter your goal. The home screen and preview show the next setup step. Review the task again after changing settings. During operation, the top bar shows how long Gemma has been evaluating the current screen.
 
@@ -63,7 +65,7 @@ In 2.1.2, SANZ waits up to ten seconds for the first screen to settle if control
 
 ## Try it in a minute
 
-1. Install [Sanz-2.11.0.apk](https://github.com/herogate92/Sanz/releases/download/v2.11.0/Sanz-2.11.0.apk) on an ARM64 or x86_64 device. See the [release notes](https://github.com/herogate92/Sanz/releases/tag/v2.11.0) for its SHA-256 or [build from source](#build-from-source).
+1. Install [Sanz-2.12.0.apk](https://github.com/herogate92/Sanz/releases/download/v2.12.0/Sanz-2.12.0.apk) on an ARM64 or x86_64 device. See the [release notes](https://github.com/herogate92/Sanz/releases/tag/v2.12.0) for its SHA-256 or [build from source](#build-from-source).
 2. Open **샌즈**. Under **+ → 명령 예시 → 추천** (Suggestions), choose **계산기에서 12 더하기 7 계산해 줘**. Inspect the proposed calculation. You can try this preview without a model, microphone or accessibility service.
 3. If **설정 보기** (View settings) appears, the task needs the screen helper. For supported steps choose **직접 따라하기** to do it yourself or **자동 실행** for automatic operation. **실행** opens a single destination.
 
@@ -73,7 +75,7 @@ In 2.1.2, SANZ waits up to ten seconds for the first screen to settle if control
 |---|---|
 | Preview Korean commands and edit routines of up to five steps | Built-in rules |
 | Open installed apps | An Android launcher entry. Pick one under **전체 보기** |
-| Let Gemma operate an app | Android 14+, Gemma and the screen helper. One approved app, up to two minutes and eight actions for navigation. Full article reading has a separate ten-minute limit |
+| Phone agent | Android 14+, Gemma and the screen helper. Up to 24 actions or five minutes per session. The separate guided reader has a ten-minute limit. |
 | Run supported calculator, clock, settings and practice tasks | Approval for every run. Screen interaction also needs the accessibility service |
 | Summarize, translate or ask about a saved picture | [Gemma 4 E2B](models/README.md) and one PNG, JPEG or WebP file |
 | Describe changes in a selected app, ask a follow-up question or locate a button | Android 14+, Gemma and the screen helper. Sessions last up to 90 seconds |
@@ -86,7 +88,7 @@ Download the [pinned LiteRT-LM model](https://huggingface.co/litert-community/ge
 ## Access and limitations
 
 - **샌즈 · 화면 도우미** is an optional Android accessibility service. It can read window content and interact with supported controls. Enable it only when needed. Avoid banking, authentication, private chats and other sensitive screens.
-- Screen guidance can miss changes and misidentify controls. The app checks proposed actions against a limited list. Sending messages, making payments, deleting data and changing settings are outside that list. **중지** (Stop) cancels pending actions. Completed steps stay in effect.
+- The model can choose the wrong recipient, app or control. Check the screen before approving input, sending a message, installing an app, switching apps or tapping or swiping a suggested location. Avoid purchases, deletion and authentication. Stop cancels pending steps only.
 - Captured windows and microphone audio are processed in memory. Imported model weights, settings and routines you save stay in app storage. Original files remain where you selected them.
 - This is an experimental, development-signed build. See [testing and device coverage](docs/TESTING.md) for what was exercised on physical hardware.
 

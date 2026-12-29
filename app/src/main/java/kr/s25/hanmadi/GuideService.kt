@@ -40,7 +40,28 @@ class GuideService : AccessibilityService() {
             bound?.companionView?.finish("화면 동행을 종료했어요.")
             bound?.walk?.finish("따라하기를 마쳤어요.")
             bound?.operator?.finish("앱 조작을 중지했어요.")
+            bound?.agent?.finish("폰 조작을 중지했어요.")
         }
+        internal fun phone(host: Activity, task: PhoneTask, catalog: AppCatalog, gpu: Boolean): String? {
+            val service = bound ?: return "화면 도우미 연결이 필요해요."
+            if (service.occupied()) return "먼저 진행 중인 작업을 중지하세요."
+            if (android.os.Build.VERSION.SDK_INT < 34 || !File(host.noBackupFilesDir,LocalModel.FILE).isFile ||
+                !AppMission.eligible(task.app) || task.app !in catalog.entries || !PhoneTools.valid(task.request))
+                return "이 요청은 폰 조작으로 실행할 수 없어요."
+            val intent = Launchers.intent(host,task.app) ?: return "앱을 다시 선택하세요."
+            service.clearSummary()
+            feedback = null
+            val session = PhoneSession(service,task,catalog,gpu) { result ->
+                feedback = result
+                service.agent = null
+            }
+            service.agent = session
+            return try { session.begin(host,intent); null } catch (_: RuntimeException) {
+                session.finish("앱이나 작업 막대를 열지 못했어요.")
+                takeFeedback()
+            }
+        }
+        internal fun phoneInput(id: Long) = bound?.agent?.takeIf { it.awaiting(id) }
         fun control(host: Activity, mission: AppMission, gpu: Boolean): String? {
             val service = bound ?: return "화면 도우미 연결이 필요해요."
             if (service.occupied()) return "진행 중인 작업을 먼저 중지하세요."
@@ -107,7 +128,8 @@ class GuideService : AccessibilityService() {
     private var companionView: LiveView? = null
     private var walk: Walkthrough? = null
     private var operator: AppOperator? = null
-    private fun occupied() = run != null || companionView != null || walk != null || operator != null
+    private var agent: PhoneSession? = null
+    private fun occupied() = run != null || companionView != null || walk != null || operator != null || agent != null
     private val main = Handler(Looper.getMainLooper())
     private var pendingSummary: ArticleSummary? = null
     private var summaryExpiresAt = 0L
@@ -170,6 +192,7 @@ class GuideService : AccessibilityService() {
     override fun onUnbind(intent: Intent): Boolean {
         clearSummary()
         operator?.finish("접근성 연결이 해제됐어요.")
+        agent?.finish("접근성 연결이 해제됐어요.")
         walk?.finish("접근성 연결이 해제됐어요.")
         companionView?.finish("접근성 연결이 해제됐어요.")
         run?.finish("접근성 연결이 해제됐어요.")
@@ -180,6 +203,7 @@ class GuideService : AccessibilityService() {
     override fun onDestroy() {
         clearSummary()
         operator?.finish("서비스를 종료했어요.")
+        agent?.finish("서비스를 종료했어요.")
         walk?.finish("서비스를 종료했어요.")
         companionView?.finish("서비스를 종료했어요.")
         run?.finish("서비스를 종료했어요.")

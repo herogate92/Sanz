@@ -13,7 +13,9 @@ import java.util.concurrent.Executors
 
 /** Raw sound is held only in memory. A speech onset freezes the action before inference is queued. */
 class VoiceCapture(
-    private val context: Context, private val beginning: () -> Unit, private val report: (String?, String) -> Unit
+    private val context: Context, private val beginning: () -> Unit,
+    private val level: ((Float) -> Unit)? = null, private val transcribing: (() -> Unit)? = null,
+    private val report: (String?, String) -> Unit
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val job = LocalModel.Job()
@@ -30,17 +32,24 @@ class VoiceCapture(
             if (wave == null || job.cancelled) {
                 wave?.fill(0)
                 main.post { finish(null,"음성이 없거나 마이크를 사용할 수 없어요.") }
-            } else LocalModel.worker.execute {
-                val heard = runCatching {
-                    check(!job.cancelled)
-                    LocalModel.infer(File(context.noBackupFilesDir,LocalModel.FILE), context.cacheDir,
-                        SpeechAudio.PROMPT, gpu, null, job, wave, 64)
-                }.getOrNull()
-                wave.fill(0)
-                val words = heard?.code?.let(SpeechAudio::clean)
-                main.post { finish(words, if (words == null) "음성을 확인하지 못했어요. 다시 말해 주세요."
-                    else "Gemma로 받아썼어요  ·  ${heard.generationMs} ms\n내용을 확인하고 위쪽 화살표를 누르세요.") }
+            } else {
+                if (transcribing != null) main.post { if (!done) transcribing.invoke() }
+                transcribe(wave, gpu)
             }
+        }
+    }
+
+    private fun transcribe(wave: ByteArray, gpu: Boolean) {
+        LocalModel.worker.execute {
+            val heard = runCatching {
+                check(!job.cancelled)
+                LocalModel.infer(File(context.noBackupFilesDir,LocalModel.FILE), context.cacheDir,
+                    SpeechAudio.PROMPT, gpu, null, job, wave, 64)
+            }.getOrNull()
+            wave.fill(0)
+            val words = heard?.code?.let(SpeechAudio::clean)
+            main.post { finish(words, if (words == null) "음성을 확인하지 못했어요. 다시 말해 주세요."
+                else "Gemma로 받아썼어요  ·  ${heard.generationMs} ms\n내용을 확인하고 위쪽 화살표를 누르세요.") }
         }
     }
 
@@ -70,6 +79,10 @@ class VoiceCapture(
                 size += n
                 val initial = gate.started
                 if (gate.accept(frame,0,n)) break
+                if (level != null) {
+                    val strength = OrbMotion.pcmLevel(gate.meanSquare)
+                    main.post { if (!done) level.invoke(strength) }
+                }
                 if (!initial && gate.started) main.post { if (!done) beginning() }
             }
             return if (gate.started && !job.cancelled && size >= rate/5) SpeechAudio.wav(data,size) else null

@@ -19,6 +19,16 @@ class AppCatalog(entries: List<LauncherApp>) {
         return entries.filter { app -> names.getValue(app).any { term in it } }
     }
 
+    /** Hints for the model, never an executable plan. Prefer the longest overlapping app name. */
+    internal fun mentioned(request: String): List<LauncherApp> {
+        val line = key(request)
+        val found = entries.flatMap { app -> names.getValue(app).filter { it.length >= 2 && it in line }.map { app to it } }
+        return found.filter { (_,word) -> found.none { (_,longer) -> word.length < longer.length && word in longer } }
+            .map { it.first }.distinct()
+    }
+
+    internal fun named(label: String) = entries.filter { key(label) in names.getValue(it) }
+
     fun matches(compact: String): List<LauncherApp> {
         val raw = open.matchEntire(compact)?.groupValues?.get(1) ?: return emptyList()
         if (invalid.containsMatchIn(raw)) return emptyList()

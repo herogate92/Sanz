@@ -1,0 +1,13 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="kr.s25.phonefixture">
+    <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="34" />
+    <queries><package android:name="kr.s25.hanmadi" /></queries>
+    <application android:label="나래톡" android:testOnly="true" android:allowBackup="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".Fixture" android:exported="true" android:process=":ui">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
+    <instrumentation android:name=".Probe" android:targetPackage="kr.s25.phonefixture"/>
+</manifest>

@@ -28,6 +28,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".PhoneInputActivity" android:exported="false"
+            android:taskAffinity="kr.s25.hanmadi.phoneInput" android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Material.Light.Dialog.NoActionBar"
+            android:windowSoftInputMode="adjustResize|stateAlwaysHidden" />
         <activity android:name=".InquiryActivity" android:exported="false"
             android:taskAffinity="kr.s25.hanmadi.inquiry" android:excludeFromRecents="true"
             android:windowSoftInputMode="adjustResize|stateAlwaysHidden" />

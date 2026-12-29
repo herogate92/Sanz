@@ -1,6 +1,23 @@
-# SANZ 2.11.0 · Test coverage and limits
+# SANZ 2.12.0 · Test coverage and limits
 
 [English overview](../README.md) · [한국어 소개](../README.ko.md)
+
+## 2.12.0 · Build 32
+
+All 305 tests in 24 suites passed. Release lint reported 0 errors and 3 warnings. The signed APK passed package, launcher, ABI, alignment, permission and signature checks. SHA-256 was `a5064f9903d6e54c13f6c1158376b792ebea1f4cc0f6cccf1a14ef3883507e6e` on the build machine, Galaxy S24+ (Android 17) and Android 16 emulator.
+
+We exercised the signed APK with local Gemma 4 E2B and typed Korean requests on the emulator. The [test app and driver](../tools/phone-test) are separate from the APK. The driver enters requests, checks the target package, responds to confirmation prompts and checks the resulting screen. The agent chooses the navigation steps. See [setup and commands in Korean](PHONE-AGENT.ko.md#재현-방법).
+
+| App or scenario | Observed result |
+| --- | --- |
+| Android Clock | Opened Stopwatch from the clock face. When Stopwatch was already visible, the agent finished without another tap. |
+| Android Files | Reached Images from Downloads after toggling a filter twice and then using the navigation drawer. The result described the menu button “Show roots” as a screen name. A repeat run starting on Images required no tap. |
+| Test app with shuffled menus and a changing banner | Found an exhibit through its category and name. Answered 바람관 7층 from the details screen. |
+| Test feed and news | Opened the feed. In a separate run, opened today's story and summarized opening time, distance and bicycle restriction. |
+| Test chat | Asked separately for text entry and sending. Recorded one local message on approval and none on cancellation. |
+| Mid-run change | Replaced a feed request with opening self-chat during inference and reached the chat screen. |
+
+The Galaxy S24+ check covered the update and screen helper connection. Earlier phone trials of KakaoTalk, SAVE and Play Store used a different implementation. The test chat has no network delivery. These runs do not cover microphone recognition, coordinate gestures on a physical phone, live third-party messaging, personal feeds or installation through a store. App layouts, accessibility information and model decisions can change results.
 
 ## 2.11.0 · Build 31
 

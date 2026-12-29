@@ -67,9 +67,12 @@ class SpeechGate {
     private var quiet = 0
     var started = false
         private set
+    var meanSquare = 0L
+        private set
     fun accept(samples: ShortArray, start: Int, end: Int): Boolean {
         var power = 0L
         for (i in start until end) power += samples[i].toLong() * samples[i]
+        meanSquare = power / (end - start).coerceAtLeast(1)
         val voiced = power > 270L * 270L * (end - start)
         if (!started) {
             loud = if (voiced) loud+1 else 0

@@ -56,7 +56,7 @@ internal class Conversation {
     fun clear() { select(null); turns.clear() }
     fun offered(plan: Plan) {
         val mission = (plan as? Plan.Control)?.mission
-        val picked = (plan as? Plan.Direct)?.target as? LauncherApp
+        val picked = (plan as? Plan.Phone)?.task?.app ?: (plan as? Plan.Direct)?.target as? LauncherApp
         if (mission != null || picked != null) select(mission?.app ?: picked)
         lastClock = (plan.steps().singleOrNull() as? Goal.Tab)?.tab
         search = mission?.app?.takeIf { mission.searchOnly }
