@@ -14,18 +14,14 @@ class RoutineLibrary(
     private val panel = Panel(host)
     private val sheet = Dialog(host, R.style.AppTheme)
     fun show() = with(panel) {
-        body.put(row().apply {
-            put(text("내 루틴   ${book.commands.size}/${Routines.LIMIT}", 23, "#132D2B", true), weight = 1f)
-            put(button("닫기", white) { sheet.dismiss() }, wrap = true)
-        })
         body.put(text("이름을 붙이면 ‘아침 준비 루틴’처럼 말해서 불러올 수 있어요. 실행 전에는 항상 내용을 확인해요.", 14), 10)
         for (command in book.commands) {
             val label = book.name(command)
             body.put(stack(true).apply {
                 put(text(label ?: "이름 없는 루틴", 17, dark, true))
-                put(text(command, 15, "#18343D"), 6)
+                put(text(command, 15, Palette.ink), 6)
                 put(row().apply {
-                    put(button("검토", dark, white) {
+                    put(button("검토", Palette.brand, white) {
                         sheet.dismiss()
                         review(command)
                     }, weight = 1f)
@@ -45,7 +41,7 @@ class RoutineLibrary(
             }, 12)
         }
         sheet.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        sheet.setContentView(scroll)
+        sheet.setContentView(page("내 루틴   ${book.commands.size}/${Routines.LIMIT}","닫기") { sheet.dismiss() })
         sheet.show()
     }
     private fun rename(command: String) {

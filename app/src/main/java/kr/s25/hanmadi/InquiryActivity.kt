@@ -57,10 +57,6 @@ class InquiryActivity: Activity() {
         with(ui) {
             privateScreen()
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            body.put(row().apply {
-                put(text(if(live) "화면에 질문" else "이미지 질문",24,"#152C2B",true),weight=1f)
-                put(button(if(live) "돌아가기" else "닫기",white) { exit(Reply.Return) },wrap=true)
-            })
             time=text(if(live) "" else "Gemma 4 E2B  ·  선택한 이미지 한 장만 기기에서 분석",14,dark,true)
             body.put(time,8)
             if(!live) {
@@ -68,15 +64,15 @@ class InquiryActivity: Activity() {
                     adjustViewBounds=true
                     maxHeight=dp(224)
                     scaleType=ImageView.ScaleType.FIT_CENTER
-                    background=bg("#E4ECEC")
+                    background=bg("#D0E2FF")
                     contentDescription="선택한 이미지"
                     isSaveEnabled=false
                 }
                 body.put(picture,14)
             }
-            result=text(session?.previous ?: "",16,"#123D34",true).apply {
+            result=text(session?.previous ?: "",16,Palette.ink,true).apply {
                 setPadding(dp(15),dp(13),dp(15),dp(13))
-                background=bg("#E0F2EB")
+                background=bg(white)
                 accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE
                 visibility=if(text.isEmpty()) View.GONE else View.VISIBLE
             }
@@ -92,17 +88,20 @@ class InquiryActivity: Activity() {
             records = stack(true).apply { visibility = View.GONE }
             body.put(records,6)
             session?.history?.forEach { conversation.add(it.question, it.answer) }
-            body.put(stack(true).apply {
-                put(text(if(live) "같은 앱으로 돌아가 새로 확인할게요." else "궁금한 점을 물어보세요.",15,dark,true))
+            val composer=stack().apply {
+                setBackgroundColor(android.graphics.Color.parseColor(Palette.ice))
+                setPadding(dp(14),dp(6),dp(14),dp(12))
+                if(live) put(text("같은 앱으로 돌아가 새로 확인할게요.",13,dark,true))
                 edit=entry(if(live) "타이머 버튼이 어디 있어?" else "어떤 화면인지 알려 줘",80)
                 edit.setOnEditorActionListener { _,_,_ -> ask(edit.text.toString()); true }
-                put(edit,10)
-                mic=button("말하기"){listen()}
-                send=button("질문하기",dark,white){ask(edit.text.toString())}
+                edit.background=bg(white,24)
+                put(edit,6)
+                mic=button("말하기",white){listen()}
+                send=button("질문하기",Palette.brand,white){ask(edit.text.toString())}
                 put(row().apply { put(mic,weight=1f);put(send,weight=1.5f,gap=8) },10)
                 line=text(if(live) "버튼 이름으로 위치를 물어볼 수도 있어요." else "사진을 준비하고 있어요.",13)
                 put(line,9)
-            },14)
+            }
             val examples=if(live) listOf("핵심 요약" to "현재 열린 화면의 제목과 핵심 내용을 알려 줘",
                 "버튼 설명" to "이 화면에 있는 주요 버튼은 어떤 기능이야?",
                 "달라진 점" to CompanionPolicy.COMPARE)
@@ -122,7 +121,7 @@ class InquiryActivity: Activity() {
             },10)
             if(session!=null) {
                 if(session.buttons.isNotEmpty()) {
-                    body.put(text("버튼 위치 표시",18,"#152C2B",true),18)
+                    body.put(text("버튼 위치 표시",18,Palette.ink,true),18)
                     body.put(text("이름을 고르면 위치만 표시해요. 누르는 건 직접 해 주세요.",14),4)
                     session.buttons.chunked(3).forEach { group ->
                         body.put(row().apply {
@@ -138,7 +137,7 @@ class InquiryActivity: Activity() {
             } else {
                 body.put(text("모델이 화면을 잘못 읽을 수 있어요. 민감한 정보가 있는 이미지는 사용하지 마세요. 닫으면 대화가 사라져요.",13),12)
             }
-            setContentView(scroll)
+            setContentView(page(if(live) "화면에 질문" else "이미지 질문", if(live) "돌아가기" else "닫기", composer) { exit(Reply.Return) })
         }
         updateHistory()
         if(live) line.post(expiry) else loadFile()
@@ -154,8 +153,18 @@ class InquiryActivity: Activity() {
         if (open) {
             records.put(text("최근 6개까지 이 화면에서만 보관해요.", 13))
             entries.asReversed().forEach { turn ->
-                records.put(text(turn.question, 14, dark, true), 14)
-                records.put(text(turn.answer, 15, "#142F2C"), 4)
+                records.put(row().apply {
+                    gravity=android.view.Gravity.END
+                    put(text(turn.question,15,white,true).apply {
+                        background=bg(Palette.brand,18)
+                        setPadding(dp(13),dp(9),dp(13),dp(9))
+                    },wrap=true)
+                },14)
+                records.put(row().apply {
+                    addView(this@InquiryActivity.orb(),android.widget.LinearLayout.LayoutParams(dp(40),dp(40)))
+                    put(text("샌즈",14,Palette.ink,true),weight=1f)
+                },5)
+                records.put(text(turn.answer,15,Palette.ink))
             }
             records.put(button("대화 지우기", "#FCEAE5", "#91302C") {
                 if (job == null && !voice.active) {

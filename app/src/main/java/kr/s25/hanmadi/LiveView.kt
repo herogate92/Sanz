@@ -146,15 +146,15 @@ class LiveView(
     private val panel = LinearLayout(host).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(14),dp(7),dp(10),dp(10))
-        background = GradientDrawable().apply { setColor(Color.parseColor("#103E3A")); cornerRadius=dp(19).toFloat() }
+        background = GradientDrawable().apply { setColor(Color.parseColor("#0B1530")); cornerRadius=dp(19).toFloat() }
     }
-    private val heading = TextView(host).apply { textSize=13f; setTextColor(Color.parseColor("#BDEBDD")); maxLines=2 }
+    private val heading = TextView(host).apply { textSize=13f; setTextColor(Color.parseColor("#B8DDFF")); maxLines=2 }
     private val summary = TextView(host).apply { textSize=16f; setTextColor(Color.WHITE); maxLines=6; text="첫 화면을 기다리고 있어요." }
     private fun button(label:String, stop:Boolean=false, fn:()->Unit) = Button(host,null,0).apply {
         text=label; textSize=14f; setTextColor(Color.WHITE); minimumHeight=dp(46)
         gravity=Gravity.CENTER
         background=GradientDrawable().apply {
-            setColor(Color.parseColor(if(stop) "#A33635" else "#28645A"))
+            setColor(Color.parseColor(if(stop) "#B63243" else "#2654AF"))
             cornerRadius=dp(12).toFloat()
         }
         setOnClickListener { fn() }

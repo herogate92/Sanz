@@ -32,13 +32,139 @@ class MainActivity : Activity() {
     private fun micAllowed() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     private fun imageMode() = android.os.Build.VERSION.SDK_INT >= 34 && ui.vision.isChecked
 
+    private val conversation = Conversation()
+    private var resumeTarget: Conversation.Target? = null
+    private var submitted = ""
+    private var watchDialog: AlertDialog? = null
+
+    private fun available() = foreground && !busy && !voice.active && !isDestroyed
+
+    private fun bindNavigation() {
+        ui.onAll = { chooseApp() }
+        ui.onResume = {
+            if (available()) {
+                resetPreview()
+                conversation.resume(resumeTarget,apps)
+                renderApps()
+                ui.showChat()
+            }
+        }
+        ui.onText = { if (available()) { fill(it); preview() } }
+        ui.onApp = { if (available()) selectApp(it) }
+        ui.onAppAction = { app, action -> if (available() && app == conversation.app) appAction(app,action) }
+        ui.appChip.setOnClickListener { chooseApp() }
+        ui.goBack.setOnClickListener { home() }
+        ui.newChat.setOnClickListener {
+            if (!available()) return@setOnClickListener
+            resetPreview()
+            AlertDialog.Builder(this).setTitle("새 대화")
+                .setMessage("지금 대화를 지우고 처음 화면으로 돌아갈까요? 저장한 루틴과 설정은 유지돼요.")
+                .setNegativeButton("취소",null).setPositiveButton("새로 시작") { _,_ ->
+                    conversation.clear()
+                    ui.clearHistory()
+                    submitted = ""
+                    resumeTarget = null
+                    home()
+                }.show()
+        }
+        ui.read.setOnClickListener { chooseReading() }
+    }
+
+    private fun renderApps() {
+        if (!catalog.isInitialized()) return
+        val selected = conversation.app
+        if (selected != null && selected !in apps.entries) {
+            conversation.select(null)
+            resetPreview()
+        }
+        ui.paintHome(HomeApps.shelf(apps, conversation.app),conversation.app)
+    }
+
+    private fun selectApp(app: LauncherApp?) {
+        hideKeyboard()
+        fill("")
+        resetPreview()
+        conversation.select(app)
+        ui.followUp(emptyList())
+        renderApps()
+        if (ui.chatting && app != null) {
+            resumeTarget = conversation.target()
+            ui.answer("${app.title}에서 뭘 해 볼까요?")
+            ui.followUp(listOf(HomeApps.example(app),"열어 줘").distinct())
+        } else ui.showHome()
+    }
+
+    private fun home() {
+        if (!available()) return
+        if (ui.chatting && ui.hasHistory) {
+            resumeTarget = conversation.target()
+            if (review.plan!=null) ui.answer("홈으로 돌아가 검토를 취소했어요. 파란 말풍선을 누르면 다시 요청할 수 있어요.")
+        }
+        ui.showHome()
+        selectApp(null)
+    }
+
+    private fun appAction(app: LauncherApp, action: Screen.Action) {
+        when (action) {
+            Screen.Action.OPEN -> direct(app)
+            Screen.Action.GUIDE -> ui.onText("타이머 버튼이 어디 있어?")
+            Screen.Action.STOPWATCH -> ui.onText(Planner.samples[8])
+            Screen.Action.MATH -> ui.onText(Planner.samples[1])
+            Screen.Action.STORAGE -> ui.onText(Planner.samples[9])
+            Screen.Action.BATTERY -> ui.onText("절전 모드 설정 열어 줘")
+            Screen.Action.WATCH -> chooseView(app)
+            Screen.Action.IMAGE -> choosePicture()
+            Screen.Action.CONTROL, Screen.Action.SEARCH -> askGoal(app)
+            Screen.Action.READ -> readOpen(app)
+        }
+    }
+
+    private fun readOpen(app: LauncherApp) {
+        val goal=if(app.pkg==ReadingPosition.READEST) "현재 책 전체 요약해 줘" else "현재 글 전체 요약해 줘"
+        val mission=AppMission.create(app,goal) ?: return resetPreview("이 앱에서는 열어 둔 글을 읽을 수 없어요.")
+        reviewControl(mission,true)
+    }
+
+    private fun chooseReading() {
+        if (!available()) return
+        ui.closeTools()
+        hideKeyboard()
+        resetPreview()
+        val documents = apps.entries.filter { ReadingPosition.supported(it.pkg) && AppMission.eligible(it) }
+        val choices = documents.map { it.title + if(it.pkg==ReadingPosition.READEST) " · 책 첫 쪽부터" else " · 기사 맨 위부터" }
+        AlertDialog.Builder(this).setTitle("글 요약")
+            .setItems((choices+"다른 앱에서 검색 후 요약").toTypedArray()) { _,index ->
+                if (index == documents.size) chooseControl() else readOpen(documents[index])
+            }.setNegativeButton("취소",null).show()
+    }
+
+    private fun direct(app: LauncherApp) {
+        if (!available()) return
+        hideKeyboard()
+        resetPreview()
+        sent("${app.title} 열어 줘")
+        present(review.invalidate(),Plan.Direct(app),"선택한 앱을 확인하고 30초 안에 실행하세요.")
+    }
+
+    private fun sent(text: String) {
+        fill("")
+        submitted = text
+        ui.asked(text)
+    }
+    private fun reply(input:String, answer: ChatReply) {
+        conversation.remember(input,answer.text)
+        ui.answer(answer.text,answer.diagram)
+        ui.followUp(answer.next)
+        resumeTarget=conversation.target()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ui = Screen(this)
         voice = KoreanVoice(this, ::heard)
         gemma = model.isFile && prefs.getBoolean("gemma", false)
-        ui.observe.setOnClickListener { chooseView() }
+        bindNavigation()
+        ui.observe.setOnClickListener { chooseView(conversation.app) }
         ui.apps.setOnClickListener { chooseApp() }
         ui.control.setOnClickListener { chooseControl() }
         ui.controlPicked.setOnClickListener {
@@ -50,7 +176,7 @@ class MainActivity : Activity() {
         }
         ui.picture.setOnClickListener { choosePicture() }
         ui.compose.setOnClickListener { editRoutine("") }
-        ui.revise.setOnClickListener { editRoutine(ui.command.text.toString().trim()) }
+        ui.revise.setOnClickListener { editRoutine(submitted) }
         ui.pin.setOnClickListener { saveRoutine() }
         ui.routines.setOnClickListener { showRoutines() }
         ui.settings.setOnClickListener { options(true) }
@@ -65,6 +191,7 @@ class MainActivity : Activity() {
             options(false)
         }
         ui.wave.setOnClickListener {
+            ui.closeTools()
             try {
                 startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     type = "audio/*"
@@ -138,16 +265,20 @@ class MainActivity : Activity() {
         }
         ui.command.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { resetPreview() }
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                resetPreview()
+                ui.inputChanged()
+                if (count>0) ui.followUp(emptyList())
+            }
             override fun afterTextChanged(s: Editable?) {}
         })
         ui.command.setOnEditorActionListener { _, _, _ -> preview(); true }
         ui.check.setOnClickListener { preview() }
         ui.voice.setOnClickListener { microphone() }
         ui.examples.forEachIndexed { i, item ->
-            item.setOnClickListener { fill(Planner.samples[i]); preview() }
+            item.setOnClickListener { ui.closeTools(); fill(Planner.samples[i]); preview() }
         }
-        ui.reject.setOnClickListener { resetPreview("취소했습니다.") }
+        ui.reject.setOnClickListener { resetPreview(); ui.answer("취소했어요. 실행한 작업은 없어요.") }
         ui.execute.setOnClickListener { execute() }
         ui.teach.setOnClickListener { teach() }
         refresh()
@@ -155,6 +286,7 @@ class MainActivity : Activity() {
     }
 
     private fun chooseApp(candidates: List<LauncherApp>? = null) {
+        ui.closeTools()
         if (!foreground || busy || voice.active) return
         hideKeyboard()
         resetPreview()
@@ -164,8 +296,7 @@ class MainActivity : Activity() {
         }
         AppPicker.show(this, candidates?.let(::AppCatalog) ?: apps, candidates != null) { app ->
             if (foreground && !isDestroyed && !busy && !voice.active) {
-                fill("${app.title} 열어 줘")
-                present(review.invalidate(), Plan.Direct(app), "선택한 앱을 확인하고 30초 안에 실행하세요.")
+                if (candidates!=null) direct(app) else selectApp(app)
             }
         }
     }
@@ -195,6 +326,7 @@ class MainActivity : Activity() {
     }
 
     private fun chooseControl() {
+        ui.closeTools()
         if (!foreground || busy || voice.active) return
         hideKeyboard()
         resetPreview()
@@ -232,11 +364,12 @@ class MainActivity : Activity() {
     private fun reviewControl(mission: AppMission, fillCommand: Boolean) {
         if (!foreground || isDestroyed || busy || voice.active) return
         if (android.os.Build.VERSION.SDK_INT < 34) return resetPreview("Gemma 앱 조작은 Android 14부터 사용할 수 있어요.")
-        if (fillCommand) fill("${mission.app.title}에서 ${mission.goal}")
+        if (fillCommand) sent("${mission.app.title}에서 ${mission.goal}")
         present(review.invalidate(), Plan.Control(mission,readiness()), "목표와 앱을 확인하세요. 30초 안에 선택할 수 있어요.")
     }
 
     private fun editRoutine(initial:String) {
+        ui.closeTools()
         if(!foreground || busy || voice.active) return
         hideKeyboard()
         resetPreview()
@@ -246,6 +379,7 @@ class MainActivity : Activity() {
     }
 
     private fun choosePicture() {
+        ui.closeTools()
         if(!foreground || busy || voice.active) return
         hideKeyboard()
         resetPreview()
@@ -270,7 +404,8 @@ class MainActivity : Activity() {
             }.show()
     }
 
-    private fun chooseView() {
+    private fun chooseView(picked:LauncherApp?=null) {
+        ui.closeTools()
         if (!foreground || voice.active || busy) return
         hideKeyboard()
         resetPreview()
@@ -284,31 +419,30 @@ class MainActivity : Activity() {
                 .setPositiveButton("설정 보기") { _,_ -> options(true) }.setNegativeButton("취소",null).show()
             return
         }
-        val apps = WatchApp.apps(this)
-        AlertDialog.Builder(this).setTitle("어느 앱을 함께 볼까요?")
-            .setItems(apps.map { it.label }.toTypedArray()) { _, i ->
-                val app = apps[i]
-                val question = android.widget.EditText(this).apply {
-                    hint="어떤 화면인지 알려 줘"
-                    inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-                    filters=arrayOf(android.text.InputFilter.LengthFilter(80))
-                    importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO
-                    isSaveEnabled=false
-                }
-                val expires = SystemClock.elapsedRealtime()+30_000
-                val confirm = AlertDialog.Builder(this).setTitle("${app.label} · 화면 동행")
-                    .setMessage("${app.pkg}\n\n이 앱 창을 최대 90초간 약 1초 간격으로 확인해 바뀐 내용을 설명해요. 동행 중 ‘질문’을 누르면 글이나 음성으로 묻고 버튼 위치를 볼 수 있어요. 버튼은 직접 누르세요. 민감한 화면은 피하세요.\n\n질문을 적거나 비워 두세요.")
-                    .setView(question).setNegativeButton("취소",null)
-                    .setPositiveButton("동행 시작") { _,_ ->
-                        val text=question.text.toString().trim()
-                        when {
-                            !foreground || SystemClock.elapsedRealtime()>=expires -> resetPreview("확인 시간이 지났어요.")
-                            text.isNotEmpty() && !CompanionPolicy.valid(text) -> resetPreview("민감한 정보가 포함된 질문은 사용할 수 없어요.")
-                            else -> GuideService.watch(this,app,text,ui.gpu.isChecked)?.let { resetPreview(it) }
-                        }
-                    }.show()
-                ui.observe.postDelayed({ if (!isDestroyed && confirm.isShowing) confirm.dismiss() },30_000)
-            }.setNegativeButton("취소",null).show()
+        val choices = WatchApp.apps(this)
+        fun confirmWatch(app: WatchApp) {
+            val question = Panel(this).entry("어떤 화면인지 알려 줘",80)
+            val expires = SystemClock.elapsedRealtime()+30_000
+            val confirm = AlertDialog.Builder(this).setTitle("${app.label} · 화면 동행")
+                .setMessage("${app.pkg}\n\n이 앱 창을 최대 90초간 약 1초 간격으로 확인해 바뀐 내용을 설명해요. 동행 중 ‘질문’을 누르면 글이나 음성으로 묻고 버튼 위치를 볼 수 있어요. 버튼은 직접 누르세요. 민감한 화면은 피하세요.\n\n질문을 적거나 비워 두세요.")
+                .setView(question).setNegativeButton("취소",null)
+                .setPositiveButton("동행 시작") { _,_ ->
+                    val text=question.text.toString().trim()
+                    when {
+                        !foreground || SystemClock.elapsedRealtime()>=expires -> resetPreview("확인 시간이 지났어요.")
+                        text.isNotEmpty() && !CompanionPolicy.valid(text) -> resetPreview("민감한 정보가 포함된 질문은 사용할 수 없어요.")
+                        else -> GuideService.watch(this,app,text,ui.gpu.isChecked)?.let { resetPreview(it) }
+                    }
+                }.show()
+            watchDialog = confirm
+            confirm.setOnDismissListener { if (watchDialog===confirm) watchDialog=null }
+            ui.observe.postDelayed({ if (!isDestroyed && confirm.isShowing) confirm.dismiss() },30_000)
+        }
+        val same = choices.firstOrNull { it.pkg==picked?.pkg }
+        if (same!=null) confirmWatch(same)
+        else AlertDialog.Builder(this).setTitle("어느 앱을 함께 볼까요?")
+            .setItems(choices.map { it.label }.toTypedArray()) { _,i -> confirmWatch(choices[i]) }
+            .setNegativeButton("취소",null).show()
     }
 
     private fun book() = RoutineBook(prefs.getString("routines", "").orEmpty(),
@@ -324,7 +458,7 @@ class MainActivity : Activity() {
         shortcuts()
     }
     private fun saveRoutine() {
-        val command = ui.command.text.toString().trim()
+        val command = submitted
         if (review.plan == null || Planner.example(command, apps) != review.plan) return
         val book = book()
         val next=Routines.add(book.commands,command,apps)
@@ -335,6 +469,7 @@ class MainActivity : Activity() {
         ui.pin.isEnabled=false
     }
     private fun showRoutines() {
+        ui.closeTools()
         hideKeyboard()
         resetPreview()
         val book = book()
@@ -357,6 +492,7 @@ class MainActivity : Activity() {
     }
 
     private fun options(enabled: Boolean) {
+        ui.closeTools()
         hideKeyboard()
         resetPreview()
         refresh()
@@ -389,9 +525,10 @@ class MainActivity : Activity() {
         review.invalidate()
         ui.showSummary(null)
         ui.result.visibility = View.GONE
-        ui.sampleArea.visibility = View.VISIBLE
+        if (message.isNotEmpty() && ui.options.visibility!=View.VISIBLE) ui.showChat()
         ui.status.text = message
         ui.status.visibility = if (message.isEmpty()) View.GONE else View.VISIBLE
+        if (message.isNotEmpty()) ui.revealPreview()
     }
 
     private fun hideKeyboard() {
@@ -399,20 +536,38 @@ class MainActivity : Activity() {
         ui.command.clearFocus()
     }
 
+
     private fun preview() {
-        if (busy || voice.active || !foreground) return
+        if (!available()) return
+        ui.closeTools()
         hideKeyboard()
-        val input = ui.command.text.toString().trim()
+        val original = ui.command.text.toString().trim()
         resetPreview()
-        if (!Planner.allowed(input)) {
-            resetPreview(if (input.isEmpty()) "명령을 입력하거나 아래에서 예시를 골라 주세요." else "이번 실험에서 처리할 수 없는 요청입니다.")
+        if (original.isEmpty()) return resetPreview("메시지를 입력하거나 +에서 명령 예시를 골라 주세요.")
+        val app = conversation.app
+        conversation.basic(original)?.let { response ->
+            if (response.diagram != null && app?.pkg !in Routes.clocks) {
+                conversation.select(apps.entries.firstOrNull { it.pkg in Routes.clocks })
+                renderApps()
+            }
+            sent(original)
+            reply(original,response)
             return
         }
+        if (!Planner.allowed(original)) {
+            resetPreview("이 요청은 실행할 수 없어요. 민감한 정보 없이 입력해 주세요.")
+            return
+        }
+        if (app!=null && Planner.compact(original) in listOf("열어줘","열어주세요","앱열어줘") &&
+            conversation.contextual(original)==null) return direct(app)
+        sent(original)
+        val input = conversation.contextual(original) ?: original
+        if (input != original && input.length <= Planner.MAX_INPUT) submitted = input
         val known = Planner.example(input, apps)
         if (known == null) {
             AppMission.split(input,apps)?.let { (targets,goal) ->
-                fun choose(app: LauncherApp) {
-                    val request = AppMission.create(app,goal)
+                fun choose(target: LauncherApp) {
+                    val request = AppMission.create(target,goal)
                     if (request == null) resetPreview("이 앱이나 요청은 자동 조작할 수 없어요. 민감한 정보 없이 화면 이동이나 검색을 요청하세요.")
                     else reviewControl(request,false)
                 }
@@ -421,15 +576,23 @@ class MainActivity : Activity() {
                 return
             }
         }
-        if (known == null && "루틴" in input.replace(" ", "")) {
+        if (known == null && "루틴" in Planner.compact(input)) {
             val command = book().resolve(input)
             if (command == null) {
                 resetPreview("‘내 루틴’에서 이름을 확인하세요. 예를 들어 ‘아침 준비 루틴’이라고 불러 주세요.")
                 return
             }
-            fill(command)
+            submitted=command
             present(review.invalidate(), Planner.example(command, apps), "‘$input’으로 불러왔어요. 아래 순서를 확인하세요.")
             return
+        }
+        if (known == null) {
+            conversation.changeSearch(original)?.let { return reviewControl(it,false) }
+            if (app!=null && (ReadingPosition.request.matches(Planner.compact(input)) ||
+                    Regex("검색해|검색하고|찾아줘|탭열어|아래로내려|위로올려").containsMatchIn(Planner.compact(input)))) {
+                AppMission.create(app,input)?.let { return reviewControl(it,false) }
+                return resetPreview("이 앱에서 지원하는 검색이나 화면 이동을 요청하세요.")
+            }
         }
         val ticket = review.invalidate()
         if (known == null && AppCatalog.isOpenRequest(input)) {
@@ -439,28 +602,44 @@ class MainActivity : Activity() {
             return
         }
         if (!gemma || known is Plan.Route || known is Plan.Direct) {
-            val controlled = known?.steps()?.any { it !is Goal.Open } == true
+            if (known == null) {
+                reply(original,ChatReply("규칙 모드에서는 앱 열기, 계산, 시계와 루틴을 도와드려요. 자유롭게 질문하려면 설정에서 Gemma를 켜세요.",
+                    listOf("타이머가 어디 있어?", "계산기 열어 줘")))
+                return
+            }
+            val controlled = known.steps().any { it !is Goal.Open }
             present(ticket, known, if (gemma && controlled) "자동 실행 시 조작 전에 Gemma가 화면을 확인해요." else "명령을 확인했어요. 30초 안에 선택하세요.")
             return
         }
+        // Conversation text is display-only. It never becomes a command, approval or target.
+        val chatPrompt = if (known == null && CompanionPolicy.valid(input)) conversation.prompt(input) else null
         busy = true
         ui.lock(true)
-        ui.status.text = "기기에서 명령을 확인하고 있어요. 첫 로딩은 오래 걸릴 수 있어요."
+        ui.status.text = "기기에서 확인하고 있어요. 처음에는 시간이 걸릴 수 있어요."
         ui.status.visibility = View.VISIBLE
+        ui.revealPreview()
         val gpu = ui.gpu.isChecked
         val job = LocalModel.Job()
         currentJob = job
         LocalModel.worker.execute {
-            val outcome = runCatching { LocalModel.classify(model, cacheDir, input, gpu, job) }
-            if (outcome.isFailure) runCatching { LocalModel.release() }
+            val outcome = runCatching {
+                val result=LocalModel.classify(model, cacheDir, input, gpu, job)
+                val text=if(result.plan==null && chatPrompt!=null)
+                    LocalModel.infer(model,cacheDir,chatPrompt,gpu,null,job,maxTokens=180).code else null
+                result to text
+            }
+            if (outcome.isFailure && !job.cancelled) runCatching { LocalModel.release() }
             runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
+                if (isDestroyed || currentJob !== job) return@runOnUiThread
                 busy = false
                 ui.lock(false)
                 currentJob = null
                 if (!foreground || job.cancelled) return@runOnUiThread
-                outcome.fold({ r ->
-                    present(ticket, r.plan, "${r.backend}  ·  준비 ${r.loadMs} ms  ·  판단 ${r.generationMs} ms")
+                outcome.fold({ (r,text) ->
+                    if(text!=null) {
+                        resetPreview()
+                        reply(original,ChatReply(conversation.response(text) ?: "답변을 확인하기 어려워요. 질문을 조금만 바꿔 주세요."))
+                    } else present(ticket, r.plan, "${r.backend}  ·  준비 ${r.loadMs} ms  ·  판단 ${r.generationMs} ms")
                 }, {
                     resetPreview(if (gpu) "GPU 실행 실패. 설정에서 GPU를 끄고 다시 시도해 주세요."
                         else "모델을 실행할 수 없어요. 설정에서 ‘모델 미리 준비’를 확인하거나 규칙 모드로 전환하세요.")
@@ -475,17 +654,30 @@ class MainActivity : Activity() {
             resetPreview(if (gemma) "지원하는 동작을 찾지 못했습니다. $details" else "지원하는 예시 문장과 도시 이름을 확인해 주세요.")
             return
         }
-        ui.revealPreview()
-        ui.status.text = details
+        conversation.offered(plan)
+        if (plan.steps().singleOrNull() is Goal.Tab && conversation.app?.pkg !in Routes.clocks)
+            conversation.select(apps.entries.firstOrNull { it.pkg in Routes.clocks })
+        resumeTarget=conversation.target()
+        renderApps()
+        val search=(plan as? Plan.Control)?.mission?.takeIf { it.searchOnly }
+        val guidance=when {
+            search!=null -> "검색 결과에서 멈출게요. 검색어가 앱에 전달되고 기록에 남을 수 있어요."
+            plan is Plan.Control -> "선택한 앱에서 할 일을 확인해 주세요."
+            plan.steps().any { it !is Goal.Open } -> "직접 따라 하거나 자동 실행할 수 있어요."
+            else -> "열 화면을 확인해 주세요."
+        }
+        ui.answer(guidance)
+        ui.status.text = if (search==null) details else "30초 안에 확인해 주세요."
         ui.status.visibility = View.VISIBLE
-        ui.sampleArea.visibility = View.GONE
         ui.result.visibility = View.VISIBLE
-        val line = ui.command.text.toString().trim()
+        if(search?.app?.pkg==HomeApps.YOUTUBE && search.query in listOf("고양이","강아지"))
+            ui.followUp(listOf(if(search.query=="강아지") "고양이로 바꿔 줘" else "강아지로 바꿔 줘"))
+        val line = submitted
         ui.revise.visibility = if (Planner.example(line, apps) == plan) View.VISIBLE else View.GONE
         ui.pin.visibility = ui.revise.visibility
         ui.pin.isEnabled = line !in book().commands
         ui.pin.text = if (ui.pin.isEnabled) "내 루틴에 저장" else "내 루틴에 저장됨"
-        ui.resultTitle.text = plan.title
+        ui.resultTitle.text = if (search!=null) "${search.app.title} 검색" else plan.title
         val picked = (plan as? Plan.Direct)?.target as? LauncherApp
         ui.controlPicked.visibility = if (picked != null && AppMission.eligible(picked) &&
             readiness() != ControlSetup.UNSUPPORTED) View.VISIBLE else View.GONE
@@ -495,9 +687,12 @@ class MainActivity : Activity() {
         val controlSetup = (plan as? Plan.Control)?.setup
         val needsAccess = steps.isNotEmpty() && !GuideService.available()
         ui.resultBody.text = buildString {
-            append(plan.detail)
+            if (search!=null) {
+                append("${search.app.pkg}\n검색어　‘${search.query}’\n")
+                append("이 앱 화면을 읽고 눌러요. 민감한 화면은 피하세요. 최대 2분 · 8회 조작")
+            } else append(plan.detail)
             if (controlSetup != null && controlSetup != ControlSetup.READY)
-                append("\n\n${controlSetup.hint} 설정을 마친 뒤 명령을 다시 확인하세요.")
+                append("\n${controlSetup.hint} 설정을 마친 뒤 명령을 다시 확인하세요.")
             if ((plan == Plan.Calculator || steps.any { it is Goal.Math || it is Goal.Key ||
                     (it is Goal.Open && it.target == Destination.CALCULATOR) }) &&
                 Launchers.calculator(this@MainActivity).component?.packageName == packageName)
@@ -518,6 +713,7 @@ class MainActivity : Activity() {
             steps.isNotEmpty() -> "자동 실행"
             else -> "실행"
         }
+        ui.revealPreview()
         ui.result.postDelayed({
             if (!isDestroyed && review.isCurrent(ticket)) resetPreview("확인 시간이 지났어요. 다시 확인해 주세요.")
         }, 30_000L)
@@ -598,7 +794,7 @@ class MainActivity : Activity() {
                 else {
                     val words = SpeechAudio.clean(out.code)
                     if (words == null) resetPreview("음성을 확인하지 못했어요. 다시 시도하세요.")
-                    else { fill(words); resetPreview("기기에서 받아썼어요  ·  ${out.generationMs} ms\n문장을 확인하고 명령 확인을 누르세요.") }
+                    else { fill(words); resetPreview("기기에서 받아썼어요  ·  ${out.generationMs} ms\n문장을 확인하고 위쪽 화살표를 누르세요.") }
                 }
             }
         }
@@ -613,7 +809,8 @@ class MainActivity : Activity() {
         }
         hideKeyboard()
         ui.lock(true, listening = true)
-        ui.status.text = "한국어로 한 가지 작업을 말해 주세요."
+        ui.showChat()
+        ui.status.text = "듣고 있어요. 한국어로 말씀해 주세요."
         ui.status.visibility = View.VISIBLE
         voice.start()
     }
@@ -632,7 +829,7 @@ class MainActivity : Activity() {
             return
         }
         if (requestCode == MIC && results.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
-            ui.voice.post { if (!isDestroyed && hasWindowFocus()) microphone() else if (!isDestroyed) resetPreview("마이크 준비 완료. 말하기를 눌러 주세요.") }
+            ui.voice.post { if (!isDestroyed && hasWindowFocus()) microphone() else if (!isDestroyed) resetPreview("마이크 준비 완료. 마이크 버튼을 눌러 주세요.") }
         } else if (requestCode == MIC) resetPreview("마이크 없이도 글자로 입력할 수 있어요.")
     }
 
@@ -698,7 +895,7 @@ class MainActivity : Activity() {
         // Warm the index off the UI thread. Refresh after leaving the app to install or remove apps.
         kotlin.concurrent.thread(name = "launcher-index") {
             scan.value
-            runOnUiThread { if (!isDestroyed && catalog === scan) shortcuts() }
+            runOnUiThread { if (!isDestroyed && catalog === scan) { shortcuts();renderApps() } }
         }
     }
 
@@ -715,7 +912,7 @@ class MainActivity : Activity() {
             }
         }, 900)
         notice?.let { ui.info.text = it; notice = null }
-        GuideService.takeFeedback()?.let { resetPreview(it) }
+        GuideService.takeFeedback()?.let { resetPreview(); ui.answer(it) }
         GuideService.takeSummary()?.let { ui.showSummary(it) }
         val pending = handoff
         if (pending != null && intent.getLongExtra("handoff", -1L) == pending.first) {
@@ -731,6 +928,8 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         foreground = false
+        watchDialog?.dismiss()
+        watchDialog=null
         currentJob?.cancel()
         if (voice.active) {
             voice.stop()
@@ -742,6 +941,8 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         voice.stop()
+        ui.closeTools()
+        conversation.clear()
         if (isFinishing) LocalModel.worker.execute { LocalModel.release() }
         super.onDestroy()
     }
@@ -753,6 +954,7 @@ class MainActivity : Activity() {
             busy -> { resetPreview("진행 중인 결과를 무시합니다."); moveTaskToBack(true) }
             ui.options.visibility == View.VISIBLE -> options(false)
             review.plan != null -> resetPreview("취소했습니다.")
+            ui.chatting || conversation.app!=null -> home()
             else -> super.onBackPressed()
         }
     }

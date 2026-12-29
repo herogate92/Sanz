@@ -26,13 +26,14 @@ class PracticeActivity : Activity() {
     private fun textView(line: String, size: Int, bold: Boolean = false) = TextView(this).apply {
         text = line
         textSize = size.toFloat()
-        setTextColor(Color.parseColor(if (bold) "#0D423B" else "#496560"))
+        setTextColor(Color.parseColor(if (bold) "#121F3E" else "#475D7E"))
         if (bold) setTypeface(typeface, Typeface.BOLD)
     }
     private fun pane(title: String) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
+        background=SanzSurface(this@PracticeActivity,SanzSurface.Kind.CHAT,false)
         setPadding(dp(22), dp(76), dp(22), dp(14))
-        add(textView("샌즈    /    도시 연습장", 14, true))
+        add(textView("SANZ    ·    도시 연습장", 14, true))
         add(textView(title, 26, true))
     }
     private fun button(label: String, onPress: () -> Unit) = Button(this, null, 0).apply {
@@ -43,7 +44,7 @@ class PracticeActivity : Activity() {
         setTextColor(Color.WHITE)
         setTypeface(typeface, Typeface.BOLD)
         minHeight = dp(54)
-        background = surface("#11584E")
+        background = surface("#235DF3")
         setOnClickListener { onPress() }
     }
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -79,7 +80,7 @@ class PracticeActivity : Activity() {
                     gravity = Gravity.CENTER_VERTICAL or Gravity.START
                     setPadding(dp(26), 0, dp(26), 0)
                     textSize = 22f
-                    background = surface(listOf("#11584E", "#2B5D74", "#735E49")[i % 3])
+                    background = surface(listOf("#235DF3", "#204793", "#5150AA")[i % 3])
                 })
             }
         }
@@ -100,7 +101,7 @@ class PracticeActivity : Activity() {
             add(textView(name, 34, true).apply {
                 id = R.id.practice_detail
                 setPadding(dp(24), dp(38), dp(24), dp(38))
-                background = surface("#D2EEE3")
+                background = surface("#CFDFFF")
             }, 22)
             add(textView(sights[Routes.cities.indexOf(name)], 21, true), 20)
             add(textView("도시 카드를 열었습니다. 입력한 내용은 저장하지 않아요.", 16))

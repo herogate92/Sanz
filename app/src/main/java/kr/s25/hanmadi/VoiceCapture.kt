@@ -39,7 +39,7 @@ class VoiceCapture(
                 wave.fill(0)
                 val words = heard?.code?.let(SpeechAudio::clean)
                 main.post { finish(words, if (words == null) "음성을 확인하지 못했어요. 다시 말해 주세요."
-                    else "Gemma로 받아썼어요  ·  ${heard.generationMs} ms\\n내용을 확인하고 명령 확인을 누르세요.") }
+                    else "Gemma로 받아썼어요  ·  ${heard.generationMs} ms\n내용을 확인하고 위쪽 화살표를 누르세요.") }
             }
         }
     }

@@ -18,10 +18,6 @@ class RoutineEditor(private val host:Activity, initial:String, private val apps:
     private lateinit var add:Button
 
     fun show():Unit=with(ui) {
-        body.put(row().apply {
-            put(text("루틴 만들기",24,"#132D2B",true),weight=1f)
-            put(button("닫기",white){sheet.dismiss()},wrap=true)
-        })
         body.put(text("원하는 순서로 작업을 담으세요. 검토 후에 저장하거나 실행할 수 있어요."),8)
         count=text("",15,dark,true)
         body.put(count,20)
@@ -31,16 +27,21 @@ class RoutineEditor(private val host:Activity, initial:String, private val apps:
         body.put(add,10)
         note=text("",14)
         body.put(note,12)
-        test=button("루틴 검토",dark,white) {
+        test=button("루틴 검토",Palette.brand,white) {
             draft.command?.let { command ->
                 sheet.dismiss()
                 review(command)
             }
         }
-        body.put(test,12)
+
         body.put(text("편집한 루틴은 새 항목으로 저장할 수 있어요. 기존 루틴은 그대로 남아요.",13),12)
         refresh()
-        sheet.setContentView(scroll)
+        val footer=stack().apply {
+            setBackgroundColor(android.graphics.Color.parseColor(Palette.ice))
+            setPadding(dp(18),dp(10),dp(18),dp(16))
+            put(test)
+        }
+        sheet.setContentView(page("루틴 만들기","닫기",footer) { sheet.dismiss() })
         sheet.show()
     }
 
@@ -50,10 +51,10 @@ class RoutineEditor(private val host:Activity, initial:String, private val apps:
         rows.removeAllViews()
         list.forEachIndexed {i,goal ->
             rows.put(stack(true).apply {
-                put(text("${i+1}    ${goal.title}",17,"#142F2B",true))
+                put(text("${i+1}    ${goal.title}",17,Palette.ink,true))
                 put(row().apply {
                     fun control(line:String,can:Boolean,change:()->Boolean) {
-                        val b=button(line,if(line=="빼기") "#F9E9E6" else "#EDF4F3",if(line=="빼기") "#8A342B" else dark) {
+                        val b=button(line,if(line=="빼기") "#F9E9E6" else Palette.ice,if(line=="빼기") "#8A342B" else dark) {
                             if(change()) refresh() else note.text="순서를 바꿀 수 없어요."
                         }
                         b.contentDescription="${i+1}단계 $line"
@@ -93,7 +94,7 @@ class RoutineEditor(private val host:Activity, initial:String, private val apps:
                     val target = (RoutineDraft.goals(line, apps).singleOrNull() as? Goal.Open)?.target
                     if (target == app || (target == Destination.CALCULATOR &&
                         Launchers.calculator(host).component?.packageName == app.pkg)) append(line)
-                    else note.text = "이 이름으로 앱을 구분할 수 없어요. 홈의 ‘설치된 앱’에서 직접 선택하세요."
+                    else note.text = "이 이름으로 앱을 구분할 수 없어요. 홈의 ‘전체 보기’에서 직접 선택하세요."
                 }
                 else -> custom("")
             }

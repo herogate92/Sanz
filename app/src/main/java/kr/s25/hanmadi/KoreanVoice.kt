@@ -63,7 +63,7 @@ class KoreanVoice(private val context: Context, private val report: (String?, St
                 override fun onResults(results: Bundle?) {
                     val words = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                     if (words.isNullOrBlank() || words.length > Planner.MAX_INPUT) finish(null, "짧은 명령을 다시 말해 주세요.")
-                    else finish(words, "받아쓴 내용을 검토한 뒤 명령 확인을 눌러 주세요.")
+                    else finish(words, "받아쓴 내용을 검토한 뒤 위쪽 화살표를 눌러 주세요.")
                 }
             })
             handler.postDelayed({ finish(null, "듣기 시간이 끝났어요. 다시 말해 주세요.") }, 12_000L)

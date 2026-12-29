@@ -44,7 +44,7 @@ class Walkthrough(
         PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP; y = dp(4) }
     private val panel = LinearLayout(host).apply {
         gravity = Gravity.CENTER_VERTICAL
-        background = surface("#071D38")
+        background = surface("#0B1530")
         setPadding(dp(12), dp(5), dp(5), dp(5))
     }
     private val caption = TextView(host).apply {
@@ -63,12 +63,12 @@ class Walkthrough(
         setOnClickListener { if (!ended) action() }
         panel.addView(this, LinearLayout.LayoutParams(dp(62), -2).apply { marginStart = dp(5) })
     }
-    private val toggle = control("잠시 멈춤", "#225072") {
+    private val toggle = control("잠시 멈춤", "#27497C") {
         if (lease.paused) lease.resume() else lease.pause()
         pointer.clear()
         render(if (lease.paused) "잠시 멈췄어요" else "다시 확인 중")
     }
-    private val advance = control("다음 앱", "#12665F") {
+    private val advance = control("다음 앱", "#235DF3") {
         try {
             // Check again at the actual tap. A stale completion must not launch the next app.
             if (ready && !lease.paused && observe() == Hint.Done && !ended) {
@@ -90,7 +90,7 @@ class Walkthrough(
     }
 
     fun begin(activity: Activity) {
-        control("중지", "#A33635") { finish("따라하기를 멈췄어요.") }
+        control("중지", "#B63243") { finish("따라하기를 멈췄어요.") }
         wm.addView(panel, layout)
         launch(activity)
         main.postDelayed(tick, 300)

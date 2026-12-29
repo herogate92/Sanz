@@ -1,7 +1,7 @@
 package kr.s25.hanmadi
 
 import android.app.Activity
-import android.app.AlertDialog
+import android.app.Dialog
 import android.content.ComponentName
 import android.graphics.drawable.ColorDrawable
 import android.text.Editable
@@ -29,22 +29,23 @@ object AppPicker {
             val empty = text("일치하는 앱이 없어요.")
             val list = ListView(host).apply {
                 isSaveEnabled = false
-                divider = ColorDrawable(0xFFECF1F7.toInt())
+                divider = ColorDrawable(0x1C456DC9)
                 dividerHeight = dp(1)
             }
             val loader = Executors.newSingleThreadExecutor()
             val icons = android.util.LruCache<ComponentName,android.graphics.drawable.Drawable.ConstantState>(40)
             val content = stack().apply {
-                setPadding(dp(20), dp(21), dp(20), 0)
                 val heading = when {
                     ambiguous -> "이름이 같은 앱을 골라 주세요"
                     control -> "조작할 앱 선택"
                     else -> "설치된 앱"
                 }
-                put(text(heading,21,"#101F3D",true).apply { isAccessibilityHeading=true })
+                put(row().apply {
+                    put(text(heading,21,Palette.ink,true).apply { isAccessibilityHeading=true },weight=1f)
+                })
                 if (!ambiguous) put(search,14)
                 put(empty, 12)
-                put(list,7)
+                addView(list,LinearLayout.LayoutParams(-1,0,1f).apply { topMargin=dp(8) })
             }
             class Item {
                 val icon = ImageView(host)
@@ -53,7 +54,7 @@ object AppPicker {
                 val row = LinearLayout(host).apply {
                     setPadding(dp(3),dp(11),dp(3),dp(11))
                     gravity = Gravity.CENTER_VERTICAL
-                    addView(icon,LinearLayout.LayoutParams(dp(39),dp(39)))
+                    addView(icon,LinearLayout.LayoutParams(dp(46),dp(46)))
                     put(stack().apply { put(title); put(detail,1) },weight=1f,gap=13)
                     put(ImageView(host).apply {
                         setImageDrawable(host.symbol(R.drawable.ic_sanz_next,"#7A8CA4",16))
@@ -99,8 +100,20 @@ object AppPicker {
                 }
                 override fun afterTextChanged(s: Editable?) {}
             })
-            val dialog = AlertDialog.Builder(host)
-                .setView(content).setNegativeButton("취소", null).create()
+            val dialog = Dialog(host,R.style.AppTheme)
+            content.background=SanzSurface(host,SanzSurface.Kind.CHAT)
+            content.put(button("취소",white) { dialog.dismiss() },8)
+            content.setPadding(dp(20),dp(20),dp(20),dp(14))
+            dialog.setContentView(content)
+            dialog.setCanceledOnTouchOutside(true)
+            dialog.window?.apply {
+                setGravity(Gravity.BOTTOM)
+                setDimAmount(.5f)
+                addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
+                val h=host.windowManager.currentWindowMetrics.bounds.height()
+                setLayout(-1,(h*.86f).toInt())
+            }
             dialog.setOnDismissListener { loader.shutdownNow() }
             dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or
                 WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
@@ -110,7 +123,7 @@ object AppPicker {
                 select(app)
             }
             dialog.show()
-            dialog.window?.setBackgroundDrawable(bg(white,24))
+
         }
     }
 }

@@ -1,6 +1,14 @@
-# SANZ 2.10.0 · Test coverage and limits
+# SANZ 2.11.0 · Test coverage and limits
 
 [English overview](../README.md) · [한국어 소개](../README.ko.md)
+
+## 2.11.0 · Build 31
+
+All 281 tests in 21 suites passed, including nine tests for the new conversation flow and app selection. Release lint reported 0 errors and 3 warnings. The signed APK passed package, launcher, ABI, alignment and permission checks. It uses the same signing certificate as 2.10.0. The [release](https://github.com/herogate92/Sanz/releases/tag/v2.11.0) includes its SHA-256.
+
+The pre-release build of this interface used version code 30. On an Android 16 emulator we selected Clock, asked about Timer and Stopwatch, revised a search request, saved a routine and checked that it survived an update. We also tested local Gemma follow-ups and image questions, cleared image history and checked keyboard layout at 320 dp with 132% font scaling. The [screenshots](ux-renewal/unified/android.png) show that build.
+
+These checks do not establish answer accuracy or cover physical microphone input and full-length reading in third-party apps on the redesigned interface. The reading results below apply to the versions indicated.
 
 ## 2.10.0 · Build 30
 

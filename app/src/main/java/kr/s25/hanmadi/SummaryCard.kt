@@ -33,7 +33,7 @@ internal fun Context.summaryCard(item: ArticleSummary, overlay: Boolean, dismiss
     val card = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(18),dp(12),dp(14),dp(18))
-        background = shape("#0B2044",20)
+        background = shape("#0B1530",20)
         elevation = dp(5).toFloat()
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         isSaveEnabled = false
@@ -45,8 +45,8 @@ internal fun Context.summaryCard(item: ArticleSummary, overlay: Boolean, dismiss
         item.wholeArticle -> "전체 요약"
         else -> "화면 요약"
     }
-    header.addView(line("Gemma  ·  $heading",14f,if (item.partial) "#FFDC96" else "#75F4E9",true).apply {
-        setCompoundDrawablesRelative(symbol(R.drawable.ic_sanz_scan,"#75F4E9",20),null,null,null)
+    header.addView(line("Gemma  ·  $heading",14f,if (item.partial) "#FFDC96" else "#A6D7FF",true).apply {
+        setCompoundDrawablesRelative(symbol(R.drawable.ic_sanz_scan,"#A6D7FF",20),null,null,null)
         compoundDrawablePadding = dp(8)
     },LinearLayout.LayoutParams(0,-2,1f))
     header.addView(Button(this,null,0).apply {
@@ -57,7 +57,7 @@ internal fun Context.summaryCard(item: ArticleSummary, overlay: Boolean, dismiss
         setTypeface(typeface,Typeface.BOLD)
         gravity = Gravity.CENTER
         minHeight = dp(48)
-        background = shape("#243E62",14)
+        background = shape("#22385F",14)
         setOnClickListener { dismiss() }
     },dp(60),-2)
     card.addView(header,-1,-2)
@@ -72,7 +72,7 @@ internal fun Context.summaryCard(item: ArticleSummary, overlay: Boolean, dismiss
         else -> "한 문단 요약"
     }
     val source = if (item.wholeArticle) "본문 ${item.excerpts.size}개 화면" else "현재 화면"
-    content.addView(line("$source  ·  $scope",13f,if (item.partial || item.paragraph == null) "#FFDC96" else "#75F4E9")
+    content.addView(line("$source  ·  $scope",13f,if (item.partial || item.paragraph == null) "#FFDC96" else "#A6D7FF")
         .apply { setPadding(0,dp(5),0,dp(4)) })
     item.paragraph?.let {
         content.addView(line(it,17f,"#F3F8FF").apply {
@@ -90,9 +90,9 @@ internal fun Context.summaryCard(item: ArticleSummary, overlay: Boolean, dismiss
                 isBaselineAligned = false
             }
             if (texts.size > 1) {
-                row.addView(line((i+1).toString(),13f,"#92F4E9",true).apply {
+                row.addView(line((i+1).toString(),13f,"#B8E4FF",true).apply {
                     gravity = Gravity.CENTER
-                    background = shape("#183E55",12)
+                    background = shape("#1D396F",12)
                     minWidth = dp(24)
                     minHeight = dp(24)
                     contentDescription = if (expanded) "${i+1}번째 화면" else "핵심 ${i+1}"
@@ -112,8 +112,8 @@ internal fun Context.summaryCard(item: ArticleSummary, overlay: Boolean, dismiss
             gravity = Gravity.CENTER
             minHeight = dp(48)
             setTypeface(typeface,Typeface.BOLD)
-            setTextColor(Color.parseColor("#92F4E9"))
-            background = shape("#183E55",14)
+            setTextColor(Color.parseColor("#B8E4FF"))
+            background = shape("#1D396F",14)
             setOnClickListener {
                 expanded = !expanded
                 text = if (!expanded) expand else if (item.paragraph == null) "핵심만 보기" else "발췌 접기"

@@ -59,7 +59,7 @@ class Pointer(private val host:AccessibilityService) {
                     (target.right-origin[0]).toFloat(),(target.bottom-origin[1]).toFloat())
                 rect.inset(density*3,density*3)
                 val radius=12*density
-                paint.color=Color.parseColor("#17342F")
+                paint.color=Color.parseColor("#101A32")
                 paint.strokeWidth=density*5
                 canvas.drawRoundRect(rect,radius,radius,paint)
                 paint.color=Color.parseColor("#FFD666")

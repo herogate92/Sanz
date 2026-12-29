@@ -1,4 +1,5 @@
 <resources>
+    <string name="calculator_title">SANZ　·　내장 계산기</string>
     <string name="app_name">샌즈</string>
     <string name="access_name">샌즈 · 화면 도우미</string>
     <string name="access_description">승인한 작업에서 화면을 읽고 버튼 누르기, 입력, 스크롤을 수행합니다. Gemma 앱 조작은 선택한 앱의 화면을 기기에서 분석해 최대 2분간 이동하고 승인한 검색어를 대상 앱에 전달합니다. 전체 요약을 요청하면 해당 글을 연 뒤 최대 10분간 본문을 아래로 내려 읽습니다. 직접 따라하기는 위치를 안내하고, 화면 동행은 선택한 창을 최대 90초간 읽고 설명합니다. 작업 막대에서 중지할 수 있습니다.</string>
@@ -16,11 +17,19 @@
     <string name="invalid_step">지원하는 작업 한 개를 입력하세요. 같은 작업을 중복해서 담거나 5단계 또는 96자를 초과할 수 없어요.</string>
     <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:windowBackground">#F4F6F9</item>
-        <item name="android:statusBarColor">#F4F6F9</item>
-        <item name="android:navigationBarColor">#F4F6F9</item>
-        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowBackground">#E9F1FF</item>
+        <item name="android:statusBarColor">#080D1B</item>
+        <item name="android:navigationBarColor">#E9F1FF</item>
+        <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">true</item>
-        <item name="android:colorAccent">#185B4D</item>
+        <item name="android:colorAccent">#235DF3</item>
+        <item name="android:alertDialogTheme">@style/SanzDialog</item>
+        <item name="android:windowSplashScreenBackground">#080D1B</item>
+    </style>
+    <style name="SanzDialog" parent="android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">#235DF3</item>
+        <item name="android:textColorPrimary">#101A32</item>
+        <item name="android:textColorSecondary">#455B80</item>
+        <item name="android:windowBackground">@drawable/sanz_dialog</item>
     </style>
 </resources>

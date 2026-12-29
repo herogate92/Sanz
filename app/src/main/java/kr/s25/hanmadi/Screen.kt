@@ -13,33 +13,37 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.*
 import android.view.inputmethod.EditorInfo
 import android.widget.*
+import android.content.ComponentName
+import android.view.WindowManager
+import android.app.Dialog
+import android.text.TextUtils
+import android.view.MotionEvent
+import android.view.inputmethod.InputMethodManager
 
 /** Native views only. All controls wrap or scroll on small displays and at larger font scales. */
 class Screen(private val host: Activity) {
-    private val ink = "#101F3D"
-    private val muted = "#53647C"
-    private val teal = "#095E69"
-    private val mint = "#DEF6F5"
-    private val navy = "#0B2044"
-    private val pale = "#EBF0F8"
+
+    private val ink = Palette.ink
+    private val muted = Palette.muted
+    private val blue = Palette.brand
+    private val link = Palette.link
+    private val pale = Palette.ice
+    private val white = Palette.white
+    private val navy = Palette.midnight
     private val compact = host.resources.configuration.run { screenWidthDp < 360 || fontScale > 1.15f }
-    private val white = "#FFFFFF"
-    private fun px(value: Int) = (value * host.resources.displayMetrics.density + 0.5f).toInt()
-    private fun box(color: String, radius: Int, stroke: String? = null) = GradientDrawable().apply {
-        setColor(Color.parseColor(color))
-        cornerRadius = px(radius).toFloat()
-        if (stroke != null) setStroke(px(1), Color.parseColor(stroke))
-    }
+    private fun px(value: Int) = host.px(value)
+    private fun box(color: String, radius: Int, stroke: String? = null) = host.rounded(color,radius,stroke)
     private fun label(value: String, size: Int, color: String = ink, bold: Boolean = false) = TextView(host).apply {
         text = value
         textSize = size.toFloat()
         setTextColor(Color.parseColor(color))
         if (bold) setTypeface(typeface, Typeface.BOLD)
         setLineSpacing(px(2).toFloat(), 1f)
-        includeFontPadding = true
+        includeFontPadding = false
+        isSaveEnabled = false
         importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
     }
-    private fun button(title: String, bg: String = white, fg: String = teal, size: Int = 15) =
+    private fun button(title: String, bg: String = white, fg: String = link, size: Int = 15) =
         Button(host, null, 0).apply {
             text = title
             isAllCaps = false
@@ -47,9 +51,9 @@ class Screen(private val host: Activity) {
             textSize = size.toFloat()
             gravity = Gravity.CENTER
             setTextColor(Color.parseColor(fg))
-            minHeight = px(50)
-            minimumHeight = px(50)
-            setPadding(px(15), px(10), px(15), px(10))
+            minHeight = px(48)
+            minimumHeight = px(48)
+            setPadding(px(10), px(8), px(10), px(8))
             background = RippleDrawable(ColorStateList.valueOf(0x252E91C6), box(bg, 14), null)
             isClickable = true
             isFocusable = true
@@ -67,210 +71,321 @@ class Screen(private val host: Activity) {
         })
     }
 
-    private val scroll = ScrollView(host).apply { isFillViewport = true; isVerticalScrollBarEnabled = false }
-    private val frame = col(if (compact) 14 else 19)
-    val home = col()
-    val options = col()
-    private fun Button.icon(res: Int, end: Boolean = false) {
-        val d = host.symbol(res,"#FFFFFF",18).apply { setTint(currentTextColor) }
+
+    private fun LinearLayout.grow(view: View) = addView(view,LinearLayout.LayoutParams(MATCH_PARENT,0,1f))
+    private fun Button.icon(res: Int, end: Boolean = false, size:Int=19) {
+        val d = host.symbol(res,white,size).apply { setTint(currentTextColor) }
         setCompoundDrawablesRelative(if (end) null else d,null,if (end) d else null,null)
-        compoundDrawablePadding = px(6)
-    }
-
-    private fun toolsButton(line:String, res:Int, color:String) = button(line,white,ink,if (compact) 13 else 14).apply {
-        setCompoundDrawablesRelative(null,host.symbol(res,color,24),null,null)
         compoundDrawablePadding = px(7)
-        setPadding(px(3),px(13),px(3),px(12))
-        minimumHeight = px(80)
-        background = RippleDrawable(ColorStateList.valueOf(0x182069A4),box(white,17,"#E0E8F2"),null)
+    }
+    private fun circle(description:String, res:Int, fg:String=white, bg:String="#00000000") =
+        ImageButton(host,null,0).apply {
+            contentDescription=description
+            setImageDrawable(host.symbol(res,fg,23))
+            scaleType=ImageView.ScaleType.CENTER
+            background=RippleDrawable(ColorStateList.valueOf(0x366185E8),box(bg,30),null)
+            minimumWidth=px(48)
+            minimumHeight=px(48)
+        }
+    private fun tool(title:String,res:Int) = button(title,white,ink).apply {
+        gravity=Gravity.CENTER_VERTICAL
+        setPadding(px(15),px(11),px(15),px(11))
+        val icon=host.symbol(res,blue,21)
+        setCompoundDrawablesRelative(icon,null,host.symbol(R.drawable.ic_sanz_next,muted,16),null)
+        compoundDrawablePadding=px(12)
+    }
+    private fun choice(line:String)=CheckBox(host).apply {
+        text=line
+        textSize=15f
+        setTextColor(Color.parseColor(ink))
+        minimumHeight=px(48)
+        isSaveEnabled=false
+    }
+    private fun viewport(child:View) = ScrollView(host).apply {
+        isFillViewport=true
+        isVerticalScrollBarEnabled=false
+        addView(child,FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     }
 
-    private fun headerButton(line:String, res:Int) = button(line,white,navy,14).apply {
-        setPadding(px(11),px(7),px(11),px(7))
-        if (!compact) icon(res)
-        minHeight=px(48)
-        minimumHeight=px(48)
-    }
-    val settings = headerButton("설정",R.drawable.ic_sanz_settings)
-    val back = button("돌아가기", white, navy)
-    val mode = label("규칙 모드", 13, "#A4F6F7", true)
     val command = EditText(host).apply {
-        hint = if (compact) "예) 유튜브 열어 줘" else "예) 유튜브에서 고양이 검색해 줘"
-        setHintTextColor(Color.parseColor("#667891"))
+        hint="메시지 입력"
+        textSize=16f
         setTextColor(Color.parseColor(ink))
-        textSize = 16f
-        gravity = Gravity.CENTER_VERTICAL
-        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        setHintTextColor(Color.parseColor("#607697"))
+        gravity=Gravity.CENTER_VERTICAL
+        inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         setHorizontallyScrolling(false)
-        maxLines = 3
-        minLines = 1
-        breakStrategy = android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED
-        imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
-        filters = arrayOf(InputFilter.LengthFilter(Planner.MAX_INPUT))
-        setPadding(px(14), px(12), px(14), px(12))
-        minHeight = px(56)
-        background = box(white, 14)
-        isSaveEnabled = false
-        importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
-        importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO
+        maxLines=3
+        minHeight=px(48)
+        setPadding(px(6),px(8),px(6),px(8))
+        background=null
+        imeOptions=EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        filters=arrayOf(InputFilter.LengthFilter(Planner.MAX_INPUT))
+        isSaveEnabled=false
+        importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO
+        importantForContentCapture=View.IMPORTANT_FOR_CONTENT_CAPTURE_NO
     }
-    val voice = button("말하기", "#213C64", white,14).apply {
-        setPadding(px(9),px(8),px(9),px(8))
-        if (!compact) icon(R.drawable.ic_sanz_mic)
+    val check=circle("명령 확인",R.drawable.ic_sanz_send,white,blue)
+    val voice=circle("말하기",R.drawable.ic_sanz_mic,white,blue)
+    val settings=circle("설정",R.drawable.ic_sanz_settings)
+    val back=circle("설정 닫기",R.drawable.ic_sanz_back)
+    val menu=circle("메뉴",R.drawable.ic_sanz_menu)
+    val goBack=circle("뒤로",R.drawable.ic_sanz_back)
+    val newChat=circle("새 대화",R.drawable.ic_sanz_write)
+    val plus=circle("도구 더 보기",R.drawable.ic_sanz_plus,ink)
+    val apps=tool("설치된 앱",R.drawable.ic_sanz_apps)
+    val wave=tool("음성 파일",R.drawable.ic_sanz_mic)
+    val picture=tool("이미지 질문",R.drawable.ic_sanz_image)
+    val control=tool("Gemma로 앱 조작",R.drawable.ic_sanz_touch)
+    val routines=tool("내 루틴",R.drawable.ic_sanz_routine)
+    val compose=tool("루틴 만들기",R.drawable.ic_sanz_plus)
+    val observe=heroButton("화면 동행",R.drawable.ic_sanz_scan)
+    val read=heroButton("글 요약",R.drawable.ic_sanz_book)
+    private fun heroButton(title:String,res:Int) = button(title,"#203052",white,14).apply {
+        background=RippleDrawable(ColorStateList.valueOf(0x333978FF),box("#A8222F50",26,"#425778"),null)
+        icon(res)
+        setPadding(px(16),px(8),px(16),px(8))
     }
-    val apps = toolsButton("설치된 앱",R.drawable.ic_sanz_apps,"#245CC9")
-    val wave = button("음성 파일", "#213C64", white,14).apply {
-        setPadding(px(5),px(8),px(5),px(8))
+
+    val result=col(16).apply { background=box(white,22,"#D8E5FF"); visibility=View.GONE }
+    val resultTitle=label("",18,ink,true)
+    val resultBody=label("",15,muted)
+    val execute=button("실행",blue,white)
+    val reject=button("취소",pale,ink)
+    val pin=button("내 루틴에 저장",pale,link,14)
+    val revise=button("순서 편집",pale,link,14)
+    val controlPicked=button("Gemma로 이 앱 조작",pale,link)
+    val teach=button("직접 따라하기",pale,link)
+    val teachNote=label("노란 표시를 따라 직접 조작하세요. 샌즈가 단계별로 확인해요.",13,muted)
+    val status=label("",14,muted).apply {
+        visibility=View.GONE
+        accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
-    val pad = choice("내장 계산기 우선 사용")
-    val modelVoice = choice("Gemma로 한국어 받아쓰기")
-    val observe = toolsButton("화면 동행",R.drawable.ic_sanz_scan,"#007C80")
-    val controlHint = label("", 13, muted)
-    val control = row().apply {
-        isFocusable = true
-        isClickable = true
-        background = RippleDrawable(ColorStateList.valueOf(0x192D71BD),box(white,19,"#DCE5F1"),null)
-        setPadding(px(14),px(15),px(14),px(15))
-        put(ImageView(host).apply {
-            setImageDrawable(host.symbol(R.drawable.ic_sanz_touch,"#00666C",24))
-            setPadding(px(10),px(10),px(10),px(10))
-            background=box("#D3F9F4",14)
-            minimumHeight=px(44)
-        },width=px(44))
-        put(col().apply {
-            put(label("Gemma로 앱 조작",17,navy,true))
-            put(controlHint,3)
-        },width=0,weight=1f,gap=12)
-        put(ImageView(host).apply {
-            setImageDrawable(host.symbol(R.drawable.ic_sanz_next,"#375478",18))
-        },width=px(18),gap=4)
+    val options=col(17)
+    val mode=label("",13,link,true)
+    val controlHint=label("",13,muted)
+    val info=label("",14,muted)
+    val accessStatus=label("",14,link,true)
+    val measure=label("",13,muted)
+    val warm=button("모델 미리 준비",pale,link)
+    val getModel=button("모델 파일 가져오기",blue,white)
+    val switchMode=button("Gemma 사용",pale,link)
+    val remove=button("저장된 모델 삭제","#FFECEB","#A5333C",14)
+    val gpu=choice(host.getString(R.string.use_gpu))
+    val vision=choice("창 이미지로 판단하기")
+    val listen=choice("작업 중 음성 개입 허용")
+    val modelVoice=choice("Gemma로 한국어 받아쓰기")
+    val pad=choice("내장 계산기 우선 사용")
+    val accessibility=button("접근성 설정 열기",pale,link)
+    val examples=mutableListOf<View>()
+    private val filters=mutableListOf<Button>()
+    private val sampleArea=col()
+    private val shortcuts=col()
+    private val toolList=col()
+    private val resume=tool("이전 대화 이어가기",R.drawable.ic_sanz_arrow)
+    private val dictate=tool("말하기",R.drawable.ic_sanz_mic)
+    private var dialog:Dialog?=null
+    private val brandOrb=host.orb()
+    private val mast=label("SANZ",16,white,true).apply { letterSpacing=.18f; gravity=Gravity.CENTER }
+    private val chrome=row()
+    private val title=row().apply {
+        gravity=Gravity.CENTER
+        addView(brandOrb,LinearLayout.LayoutParams(px(54),px(54)))
+        put(mast,width=WRAP_CONTENT)
     }
-    val controlPicked = button("Gemma로 이 앱 조작", "#0C2947", white)
-    val picture = toolsButton("이미지 질문",R.drawable.ic_sanz_image,"#6952BC")
-    val compose = button("루틴 만들기","#F4F6F9","#2455A5",14).apply {
-        setPadding(px(4),px(8),px(4),px(8))
-        if (!compact) icon(R.drawable.ic_sanz_plus)
+    private val hero=col().apply { gravity=Gravity.CENTER }
+    private val bigOrb=host.orb().apply {
+        isFocusable=true
+        importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        contentDescription="음성으로 요청하기"
+        scaleX=1.75f
+        scaleY=1.75f
+        setOnClickListener { voice.performClick() }
     }
-    val revise = button("순서 편집",white,teal,14)
-    val pin = button("내 루틴에 저장", white, teal, 14)
-    val routines = headerButton("내 루틴",R.drawable.ic_sanz_routine)
-    val check = button("명령 확인", "#55F2DF", "#05283F", 15).apply {
-        setPadding(px(10),px(8),px(10),px(8))
-        if (!compact) icon(R.drawable.ic_sanz_arrow,true)
+    private val headline=label("",if(compact) 22 else 25,white,true).apply { gravity=Gravity.CENTER }
+    private val suggestion=button("","#00000000","#B9C8E7",14)
+    private val quick=row().apply {
+        gravity=Gravity.CENTER
+        put(observe,width=WRAP_CONTENT)
+        put(read,width=WRAP_CONTENT,gap=10)
     }
-    val result = col(17, white).apply { background=box(white,19,"#D7E3EF") }
-    private val summary = col().apply { visibility = View.GONE }
-    fun showSummary(item: ArticleSummary?) {
-        summary.removeAllViews()
-        summary.visibility = if (item == null) View.GONE else View.VISIBLE
-        if (item != null) {
-            summary.put(host.summaryCard(item,overlay=false) { showSummary(null) })
-            reveal(summary)
-        }
+    private val shelf=col().apply { background=SanzSurface(host,SanzSurface.Kind.SHELF) }
+    private val home=col().apply {
+        clipChildren=false
+        addView(hero,LinearLayout.LayoutParams(MATCH_PARENT,WRAP_CONTENT,1f))
+        put(shelf)
     }
-    val resultTitle = label("", 20, ink, true)
-    val resultBody = label("", 15, muted)
-    val execute = button("실행", navy, white)
-    val teach = button("직접 따라하기", "#0C2947", white)
-    val teachNote = label("노란 표시를 따라 직접 조작하세요. 샌즈가 단계별로 확인해요.", 13, muted)
-    private val shortcuts = col()
-    val reject = button("취소",pale,navy)
-    val sampleArea = col()
-    val status = label("", 14, "#234664").apply {
-        background=box("#E4EFFA",14)
-        setPadding(px(13),px(11),px(13),px(11))
+    private val homeScroll=viewport(home)
+    private val transcript=col()
+    private val summary=col()
+    private val log=col(16).apply {
+        put(transcript)
+        put(summary)
+        put(status,8)
+        put(result,10)
     }
-    val info = label("", 14, muted)
-    val getModel = button("모델 파일 가져오기", teal, white)
-    val switchMode = button("Gemma 사용", mint)
-    val remove = button("저장된 모델 삭제", "#F8EBE8", "#903F35", 14)
-    val gpu = CheckBox(host).apply {
-        setText(R.string.use_gpu)
-        textSize = 15f
-        setTextColor(Color.parseColor(ink))
-        minimumHeight = px(48)
+    private val chatScroll=viewport(log)
+    private val follow=row().apply { gravity=Gravity.END or Gravity.CENTER_VERTICAL }
+    val appChip=button("앱 선택","#00000000",ink,14)
+    private val contextBar=row().apply {
+        setPadding(px(9),px(4),px(10),px(2))
+        appChip.gravity=Gravity.CENTER_VERTICAL
+        put(appChip,width=0,weight=1f)
+        put(button("기기 내 처리","#00000000",muted,12).apply {
+            icon(R.drawable.ic_sanz_lock,size=15)
+            setOnClickListener { settings.performClick() }
+        },width=WRAP_CONTENT)
     }
-    val accessibility = button("접근성 설정 열기", mint)
-    val accessStatus = label("", 14, muted)
-    val measure = label("", 13, muted)
-    val warm = button("모델 미리 준비", mint)
-    private fun choice(line: String) = CheckBox(host).apply {
-        text = line
-        textSize = 15f
-        setTextColor(Color.parseColor(ink))
-        minimumHeight = px(48)
+    private val chat=col().apply {
+        background=SanzSurface(host,SanzSurface.Kind.CHAT)
+        put(contextBar)
+        addView(View(host).apply { setBackgroundColor(0x1218315B) },MATCH_PARENT,px(1))
+        grow(chatScroll)
+        put(follow)
     }
-    val vision = choice("창 이미지로 판단하기")
-    val listen = choice("작업 중 음성 개입 허용")
-    val examples = mutableListOf<View>()
-    private val filters = mutableListOf<Button>()
+    private val settingsScroll=viewport(options).apply { background=SanzSurface(host,SanzSurface.Kind.CHAT) }
+    private val pages=FrameLayout(host).apply {
+        listOf(homeScroll,chat,settingsScroll).forEach { addView(it,MATCH_PARENT,MATCH_PARENT) }
+    }
+    private val inputBar=row().apply {
+        setPadding(px(6),px(7),px(7),px(7))
+        background=box(white,34,"#E0EAFF")
+        elevation=px(3).toFloat()
+        put(plus,width=px(48))
+        put(command,width=0,weight=1f)
+        put(check,width=px(48))
+        put(voice,width=px(48))
+    }
+    private val homeFooter=SanzSurface(host,SanzSurface.Kind.SHELF)
+    private val chatFooter=SanzSurface(host,SanzSurface.Kind.CHAT)
+    private val footer=col().apply {
+        clipToPadding=false
+        clipChildren=false
+        setPadding(px(15),px(12),px(15),px(13))
+        put(inputBar)
+    }
+    private val root=col().apply {
+        background=SanzSurface(host,SanzSurface.Kind.NIGHT,false)
+        importantForContentCapture=View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS
+        put(chrome)
+        grow(pages)
+        put(footer)
+    }
+    private var selected:LauncherApp?=null
+    var chatting=false
+        private set
+    val hasHistory get()=transcript.childCount>0 || summary.childCount>0
+    var onApp:(LauncherApp?)->Unit={}
+    var onText:(String)->Unit={}
+    var onAppAction:(LauncherApp,Action)->Unit={_,_->}
+    var onAll:()->Unit={}
+    var onResume:()->Unit={}
+    enum class Action { OPEN, SEARCH, GUIDE, STOPWATCH, READ, WATCH, IMAGE, CONTROL, MATH, STORAGE, BATTERY }
+    private var listening=false
+    private var locked=false
+    private var keyboard=false
+    private var currentExample=""
+    private val appIcons=mutableMapOf<LauncherApp,android.graphics.drawable.Drawable.ConstantState>()
 
     init {
-        scroll.addView(frame, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        frame.put(home)
-        frame.put(options)
-        options.visibility = View.GONE
-        home.put(row().apply {
-            put(ImageView(host).apply {
-                setImageResource(R.drawable.ic_sanz_badge)
-                adjustViewBounds = true
-            }, width = px(40))
-            put(label("샌즈", 21, navy, true),width=0,weight=1f,gap=10)
-            put(routines, width = WRAP_CONTENT)
-            put(settings, width = WRAP_CONTENT, gap = 7)
-        })
-        home.put(col(if (compact) 13 else 17).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.parseColor("#061638"),Color.parseColor("#102A50"),Color.parseColor("#103F58")))
-                .apply { cornerRadius = px(24).toFloat() }
-            put(row().apply {
-                put(col().apply {
-                    put(label("무엇을 할까요?",if (compact) 22 else 25,white,true))
-                    put(mode,4)
-                },width=0,weight=1f)
-                if (!compact) addView(SanzWave(host),LinearLayout.LayoutParams(px(94),px(58)))
-            })
-            put(command, 15)
-            put(row().apply {
-                put(voice, width = 0, weight = 1f)
-                if (!compact) put(wave,width=0,weight=0.94f,gap=8)
-                put(check, width = 0, weight = 1.37f, gap = 8)
-            }, 10)
-            if (compact) {
-                wave.background = RippleDrawable(ColorStateList.valueOf(0x20FFFFFF),box("#213C64",14),null)
-                put(wave,8)
-            }
+        if (android.os.Build.VERSION.SDK_INT>=33) host.setRecentsScreenshotEnabled(false)
+        listOf(title,chrome,root).forEach { it.clipChildren=false;it.clipToPadding=false }
+        chrome.elevation=px(2).toFloat()
+        homeScroll.clipChildren=false
+        homeScroll.setOnScrollChangeListener { _,_,y,_,_ ->
+            if (!chatting && options.visibility!=View.VISIBLE) pages.clipChildren=y>0
+        }
+        chrome.setPadding(px(10),px(2),px(10),px(2))
+        chrome.put(menu,width=px(48))
+        chrome.put(goBack,width=px(48))
+        chrome.put(back,width=px(48))
+        chrome.put(title,width=0,weight=1f)
+        chrome.put(settings,width=px(48))
+        chrome.put(newChat,width=px(48))
+        chrome.addView(android.widget.Space(host),px(48),px(48))
+        hero.clipChildren=false
+        hero.clipToPadding=false
+        hero.setPadding(px(13),px(12),px(13),px(23))
+        hero.addView(bigOrb,LinearLayout.LayoutParams(px(200),px(200)))
+        hero.put(headline,24)
+        hero.put(suggestion)
+        hero.put(quick,8)
+        result.put(label("작업 검토",13,link,true))
+        result.put(resultTitle,5)
+        result.put(resultBody,8)
+        result.put(controlPicked,10)
+        result.put(teach,12)
+        result.put(teachNote,5)
+        result.put(row().apply {
+            put(reject,width=0,weight=1f)
+            put(execute,width=0,weight=1.6f,gap=8)
+        },14)
+        result.put(row().apply {
+            put(revise,width=0,weight=1f)
+            put(pin,width=0,weight=1.6f,gap=8)
+        },8)
+        setupTools()
+        setupExamples()
+        setupOptions()
+        options.visibility=View.GONE
+        // With adjustResize, decor may consume IME insets before the content sees them.
+        // Read the window at layout time, including changes from floating/docked keyboards.
+        root.viewTreeObserver.addOnGlobalLayoutListener {
+            val ime = root.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true ||
+                (command.hasFocus() && root.rootView.height-root.height > px(135))
+            if (ime != keyboard) updateKeyboard(ime)
+        }
+        listOf(pages,footer,shelf,chat).forEach { view ->
+            view.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_-> fitHero(); joinPanels() }
+        }
+        plus.setOnClickListener { tools() }
+        menu.setOnClickListener { tools() }
+        suggestion.setOnClickListener {
+            if(hasHistory && selected==null) onResume() else if(currentExample.isNotEmpty()) onText(currentExample)
+        }
+        paintHome(emptyList(),null)
+        render()
+        host.setContentView(root)
+    }
+
+    private fun setupOptions() {
+        mode.setCompoundDrawablesRelative(host.getDrawable(R.drawable.ic_sanz_badge)?.apply { setBounds(0,0,px(25),px(25)) },null,null,null)
+        mode.compoundDrawablePadding=px(7)
+        options.put(mode)
+        options.put(controlHint,6)
+        options.put(col(18, white).apply {
+            put(label("화면 도우미", 19, ink, true))
+            put(accessStatus, 6)
+            put(label("승인한 작업에서 버튼 누르기, 입력, 스크롤을 수행해요. ‘Gemma로 앱 조작’은 선택한 앱 창을 이미지로 읽고 검색과 화면 이동을 직접 실행해요. 작업 막대의 중지로 끝낼 수 있어요.", 14, muted), 6)
+            put(label("화면 동행은 선택한 창만 읽고 질문에 답해요. 버튼 위치 표시 중에는 직접 눌러 주세요.",14,muted),6)
+            put(accessibility, 12)
+            put(pad, 10)
+            put(label("삼성 계산기 등 외부 앱이 없을 때는 내장 계산기를 자동으로 사용해요.", 13, muted))
+            put(listen, 8)
+            put(label("‘멈춰’, ‘잠깐’, ‘계속’ 또는 새 명령을 말하세요. Gemma 받아쓰기는 최대 60초에 6번, 시스템 인식기는 12초에 한 번 들어요.", 14, muted))
         }, 16)
-        status.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        home.put(status, 10)
-        home.put(summary,10)
-        result.put(label("작업 미리보기", 13, teal, true))
-        result.put(resultTitle, 3)
-        result.put(resultBody, 6)
-        result.put(controlPicked, 10)
-        result.put(teach, 12)
-        result.put(teachNote, 5)
-        result.put(row().apply {
-            put(reject, width = 0, weight = 1f)
-            put(execute, width = 0, weight = 1.6f, gap = 10)
+        options.put(col(18, white).apply {
+            put(label("Gemma 4 E2B", 20, ink, true))
+            put(info, 8)
+            put(getModel, 12)
+            put(switchMode, 10)
+            put(modelVoice, 6)
+            put(gpu, 5)
+            put(label("처음에는 CPU를 권장합니다. 가속이 불안정하면 이 옵션을 끄세요.", 13, muted))
+            put(vision, 6)
+            put(label("Android 14 이상에서 켜면 연습장과 계산기 창 이미지를 단계마다 기기에서 분석해요. 화면은 파일로 저장하지 않아요.", 13, muted))
+            put(warm, 12)
+            put(measure, 8)
+            put(remove, 10)
+        }, 16)
+        options.put(col(18, white).apply {
+            put(label("한국어 음성", 18, ink, true))
+            put(label("Gemma 모드에서 모델로 받아쓰거나 기기의 한국어 인식기를 사용할 수 있어요. 음성 파일은 16 kHz 모노 PCM 16비트 WAV, 최대 12초입니다. 앱에 인터넷 권한은 없어요.", 14, muted), 6)
         }, 14)
-        result.put(row().apply {
-            put(revise, width = 0, weight = 1f)
-            put(pin, width = 0, weight = 1.6f, gap = 8)
-        }, 10)
-        result.visibility = View.GONE
-        home.put(result, 10)
-        sampleArea.put(control, 14)
-        sampleArea.put(row().apply {
-            put(apps,width=0,weight=1f)
-            put(observe,width=0,weight=1f,gap=9)
-            put(picture,width=0,weight=1f,gap=9)
-        }, 10)
-        sampleArea.put(shortcuts)
-        sampleArea.put(row().apply {
-            put(label("바로 해 보기", 19, ink, true),width=0,weight=1f)
-            put(compose,width=WRAP_CONTENT,gap=6)
-        }, 14)
+        options.put(label("SANZ  ${BuildConfig.VERSION_NAME}   ·   기기 내 실행", 13, muted), 16)
+    }
+
+    private fun setupExamples() {
         val tags = listOf("연습", "계산", "시계", "이동", "연속", "연속", "연속", "시계", "시계",
             "설정", "설정", "사진", "지도", "설정", "설정", "일정", "파일", "앱", "숫자", "설정", "연결")
         val groups = listOf(listOf(0,1,2,3,5), listOf(4,5,6), listOf(2,7,8,11,12,15,16,17,18),
@@ -305,8 +420,8 @@ class Screen(private val host: Activity) {
                 isFocusable = true
                 isClickable = true
                 contentDescription = s
-                put(label(tags[i], 12, teal, true).apply {
-                    background = box(mint, 9)
+                put(label(tags[i], 12, link, true).apply {
+                    background = box(pale, 9)
                     gravity = Gravity.CENTER
                     setPadding(px(5), px(5), px(5), px(5))
                 }, width = px(54))
@@ -318,60 +433,6 @@ class Screen(private val host: Activity) {
         }
         filter(0)
         sampleArea.put(label("‘그리고’로 다섯 작업까지 이어 보세요. 연속 조작에는 화면 도우미 연결이 필요해요.", 13, muted), 12)
-        home.put(sampleArea)
-
-        options.put(row().apply {
-            put(label("설정", 24, ink, true), width = 0, weight = 1f)
-            put(back, width = WRAP_CONTENT)
-        })
-        options.put(col(18, white).apply {
-            put(label("화면 도우미", 19, ink, true))
-            put(accessStatus, 6)
-            put(label("승인한 작업에서 버튼 누르기, 입력, 스크롤을 수행해요. ‘Gemma로 앱 조작’은 선택한 앱 창을 이미지로 읽고 검색과 화면 이동을 직접 실행해요. 작업 막대의 중지로 끝낼 수 있어요.", 14, muted), 6)
-            put(label("화면 동행은 선택한 창만 읽고 질문에 답해요. 버튼 위치 표시 중에는 직접 눌러 주세요.",14,muted),6)
-            put(accessibility, 12)
-            put(pad, 10)
-            put(label("삼성 계산기 등 외부 앱이 없을 때는 내장 계산기를 자동으로 사용해요.", 13, muted))
-            put(listen, 8)
-            put(label("‘멈춰’, ‘잠깐’, ‘계속’ 또는 새 명령을 말하세요. Gemma 받아쓰기는 최대 60초에 6번, 시스템 인식기는 12초에 한 번 들어요.", 14, muted))
-        }, 16)
-        options.put(col(18, white).apply {
-            put(label("Gemma 4 E2B", 20, ink, true))
-            put(info, 8)
-            put(getModel, 12)
-            put(switchMode, 10)
-            put(modelVoice, 6)
-            put(gpu, 5)
-            put(label("처음에는 CPU를 권장합니다. 가속이 불안정하면 이 옵션을 끄세요.", 13, muted))
-            put(vision, 6)
-            put(label("Android 14 이상에서 켜면 연습장과 계산기 창 이미지를 단계마다 기기에서 분석해요. 화면은 파일로 저장하지 않아요.", 13, muted))
-            put(warm, 12)
-            put(measure, 8)
-            put(remove, 10)
-        }, 16)
-        options.put(col(18, white).apply {
-            put(label("한국어 음성", 18, ink, true))
-            put(label("Gemma 모드에서 모델로 받아쓰거나 기기의 한국어 인식기를 사용할 수 있어요. 음성 파일은 16 kHz 모노 PCM 16비트 WAV, 최대 12초입니다. 앱에 인터넷 권한은 없어요.", 14, muted), 6)
-        }, 14)
-        options.put(label("SANZ  ${BuildConfig.VERSION_NAME}   ·   기기 내 실행", 13, muted), 16)
-        host.setContentView(scroll)
-    }
-
-    fun revealPreview() = reveal(result)
-
-    private fun reveal(section: View) {
-        // Wait until the new review text has been measured, including large type and wrapped titles.
-        scroll.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
-            override fun onPreDraw(): Boolean {
-                scroll.viewTreeObserver.removeOnPreDrawListener(this)
-                if (section.isShown) {
-                    val needed = section.bottom + frame.paddingTop + px(12) - scroll.height
-                    val top = section.top + frame.paddingTop - px(6)
-                    scroll.scrollTo(0, needed.coerceIn(0,top.coerceAtLeast(0)))
-                }
-                return true
-            }
-        })
     }
 
     fun names(book: RoutineBook, pick: (String) -> Unit) {
@@ -381,28 +442,459 @@ class Screen(private val host: Activity) {
         shortcuts.put(label("이름으로 부르기", 16, ink, true), 15)
         shortcuts.put(row().apply {
             names.forEachIndexed { i, name ->
-                put(button(name, mint, teal, 14).apply {
+                put(button(name, pale, link, 14).apply {
                     setPadding(px(6), px(8), px(6), px(8))
-                    setOnClickListener { pick("$name 루틴") }
+                    setOnClickListener { closeTools(); pick("$name 루틴") }
                 }, width = 0, weight = 1f, gap = if (i == 0) 0 else 7)
             }
         }, 8)
         shortcuts.put(label("‘${names.first()} 루틴’이라고 말해도 돼요.", 13, muted), 5)
     }
 
-    fun showOptions(show: Boolean) {
-        options.visibility = if (show) View.VISIBLE else View.GONE
-        home.visibility = if (show) View.GONE else View.VISIBLE
-        scroll.post { scroll.scrollTo(0, 0) }
+
+    private fun setupTools() {
+        val buttons=listOf(apps,control,picture,dictate,wave,routines,compose)
+        resume.setOnClickListener { closeTools(); onResume() }
+        dictate.setOnClickListener { closeTools(); voice.performClick() }
+        toolList.put(resume)
+        toolList.put(tool("화면 동행",R.drawable.ic_sanz_scan).apply {
+            setOnClickListener { closeTools(); observe.performClick() }
+        })
+        toolList.put(tool("글 요약",R.drawable.ic_sanz_book).apply {
+            setOnClickListener { closeTools(); read.performClick() }
+        },6)
+        buttons.forEach { toolList.put(it,6) }
+        toolList.put(tool("명령 예시",R.drawable.ic_sanz_status).apply {
+            setOnClickListener { sheet("바로 해 보기",sampleArea) }
+        },6)
+        toolList.put(tool("설정",R.drawable.ic_sanz_settings).apply {
+            setOnClickListener { closeTools(); settings.performClick() }
+        },6)
+        toolList.put(shortcuts)
     }
 
-    fun lock(value: Boolean, listening: Boolean = false) {
-        shortcuts.visibility = if (value) View.GONE else View.VISIBLE
-        listOf(command, settings, check, voice, apps, getModel, switchMode, remove, gpu, vision, listen, warm, wave, modelVoice, pad, control, observe, picture, compose, revise, routines, back, accessibility)
-            .plus(controlPicked).plus(examples).plus(filters).forEach { control ->
-                control.isEnabled = !value || (listening && control === voice)
-                control.alpha = if (control.isEnabled) 1f else 0.5f
+    private fun sheet(heading:String, child:View) {
+        closeTools()
+        (child.parent as? android.view.ViewGroup)?.removeView(child)
+        val d=Dialog(host,R.style.AppTheme)
+        dialog=d
+        val content=col(17).apply {
+            background=SanzSurface(host,SanzSurface.Kind.CHAT)
+            put(row().apply {
+                put(label(heading,21,ink,true),width=0,weight=1f)
+                put(circle("닫기",R.drawable.ic_sanz_close,ink).apply {
+                    setOnClickListener { d.dismiss() }
+                },width=px(48))
+            })
+            grow(viewport(child))
+        }
+        val height=host.windowManager.currentWindowMetrics.bounds.height()
+        d.setContentView(content)
+        d.setOnDismissListener { if(dialog===d) dialog=null }
+        d.window?.apply {
+            setGravity(Gravity.BOTTOM)
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            setDimAmount(.5f)
+            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setLayout(MATCH_PARENT,minOf((height*.86f).toInt(),px(730)))
+        }
+        d.setCanceledOnTouchOutside(true)
+        d.show()
+    }
+    fun closeTools() { dialog?.dismiss();dialog=null }
+    fun tools() {
+        if(locked) return
+        resume.visibility=if(!chatting && hasHistory) View.VISIBLE else View.GONE
+        dictate.visibility=if(command.text.isNotBlank()) View.VISIBLE else View.GONE
+        sheet("도구와 루틴",toolList)
+    }
+
+    private fun appIcon(app:LauncherApp,size:Int):android.graphics.drawable.Drawable {
+        val saved=appIcons[app]
+        val icon=saved?.newDrawable(host.resources) ?: runCatching {
+            host.packageManager.getActivityIcon(ComponentName(app.pkg,app.activity))
+        }.getOrNull()?.also { loaded ->
+            if(appIcons.size>20) appIcons.clear()
+            loaded.constantState?.let { appIcons[app]=it }
+        } ?: host.symbol(R.drawable.ic_sanz_apps,link,size)
+        icon.setBounds(0,0,px(size),px(size))
+        return icon
+    }
+
+    fun paintHome(apps:List<LauncherApp>,picked:LauncherApp?) {
+        if (selected!=picked && homeScroll.isShown && !chatting && !keyboard && homeScroll.isLaidOut) {
+            val slide=android.transition.ChangeBounds().apply {
+                duration=260L
+                addTarget(shelf)
+                addTarget(hero)
+                addTarget(bigOrb)
+                addTarget(headline)
             }
-        voice.text = if (listening) "듣기 중단" else "말하기"
+            android.transition.TransitionManager.beginDelayedTransition(home,slide)
+        }
+        selected=picked
+        currentExample=if(picked==null && apps.none { it.pkg==HomeApps.YOUTUBE }) Planner.samples[1]
+            else HomeApps.example(picked)
+        appChip.text=picked?.title ?: "앱 선택"
+        appChip.maxLines=1
+        appChip.ellipsize=TextUtils.TruncateAt.END
+        appChip.setCompoundDrawablesRelative(picked?.let { appIcon(it,29) }
+            ?: host.symbol(R.drawable.ic_sanz_apps,blue,20),null,host.symbol(R.drawable.ic_sanz_next,muted,15),null)
+        appChip.compoundDrawablePadding=px(7)
+        headline.text=if(picked==null) "무엇을 도와드릴까요?" else "${picked.title}에서 뭘 해 볼까요?"
+        headline.maxLines=2
+        headline.ellipsize=TextUtils.TruncateAt.END
+        quick.visibility=if(picked==null && !keyboard) View.VISIBLE else View.GONE
+        shelf.removeAllViews()
+        shelf.setPadding(px(if(compact) 10 else 16),0,px(if(compact) 10 else 16),px(9))
+        val handle=View(host).apply { background=box("#38213569",4) }
+        val grip=FrameLayout(host).apply {
+            addView(handle,FrameLayout.LayoutParams(px(38),px(4),Gravity.CENTER))
+            setOnClickListener { onAll() }
+            contentDescription="앱 목록 펼치기"
+            var down=0f
+            setOnTouchListener { view,e ->
+                when(e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> { down=e.rawY; view.parent.requestDisallowInterceptTouchEvent(true) }
+                    MotionEvent.ACTION_UP -> if(e.rawY-down>px(22) && selected!=null) onApp(null) else view.performClick()
+                }
+                true
+            }
+        }
+        shelf.addView(grip,MATCH_PARENT,px(21))
+        shelf.put(row().apply {
+            if(picked==null) {
+                put(label("앱으로 시작하기",17,ink,true).apply { setPadding(px(6),0,0,0) },width=0,weight=1f)
+                put(button("전체 보기","#00000000","#344D76",14).apply {
+                    icon(R.drawable.ic_sanz_next,true,15)
+                    setOnClickListener { onAll() }
+                },width=WRAP_CONTENT)
+            } else {
+                put(button(picked.title,"#00000000",ink,17).apply {
+                    maxLines=1
+                    ellipsize=TextUtils.TruncateAt.END
+                    gravity=Gravity.CENTER_VERTICAL
+                    icon(R.drawable.ic_sanz_next,true,15)
+                    setOnClickListener { onAll() }
+                },width=0,weight=1f)
+                put(button("열기 ↗","#BFFFFFFF",link,14).apply {
+                    setOnClickListener { onAppAction(picked,Action.OPEN) }
+                },width=WRAP_CONTENT)
+                put(circle("앱 선택 해제",R.drawable.ic_sanz_close,ink).apply {
+                    setOnClickListener { onApp(null) }
+                },width=px(48))
+            }
+        })
+        val size=if(compact) 46 else 55
+        shelf.put(row().apply {
+            apps.forEach { entry ->
+                val tile=col().apply {
+                    gravity=Gravity.CENTER_HORIZONTAL
+                    contentDescription=entry.title
+                    isFocusable=true
+                    isSelected=entry==picked
+                    setOnClickListener { onApp(entry) }
+                    val frame=FrameLayout(host).apply {
+                        if(entry==picked) background=host.rounded("#CCFFFFFF",19,blue).also {
+                            it.setStroke(px(2),Color.parseColor(blue))
+                        }
+                        addView(ImageView(host).apply {
+                            setImageDrawable(appIcon(entry,size))
+                        },FrameLayout.LayoutParams(px(size),px(size),Gravity.CENTER))
+                    }
+                    addView(frame,px(size+8),px(size+8))
+                    put(label(entry.title,if(compact) 12 else 13,if(isSelected) link else ink,isSelected).apply {
+                        gravity=Gravity.CENTER;maxLines=1;ellipsize=TextUtils.TruncateAt.END
+                    },4)
+                }
+                put(tile,width=0,weight=1f)
+            }
+            if(apps.isEmpty()) put(button("설치된 앱 보기",white,link).apply { setOnClickListener { onAll() } })
+        },2)
+        if(picked!=null) appChoices(picked)
+        updatePrompt()
+        render()
+        fitHero()
+        if (!chatting) homeScroll.post { fitHero() }
+    }
+
+    private fun appChoices(app:LauncherApp) {
+        val group=col(4,white)
+        fun item(label:String,res:Int,action:Action) {
+            if (group.childCount>0) group.addView(View(host).apply { setBackgroundColor(0x14204A88) },
+                LinearLayout.LayoutParams(MATCH_PARENT,px(1)).apply { marginStart=px(13); marginEnd=px(13) })
+            group.put(tool(label,res).apply {
+                minimumHeight=px(53)
+                setOnClickListener { onAppAction(app,action) }
+            })
+        }
+        when(app.pkg) {
+            in Routes.clocks -> {
+                item("타이머 버튼 위치",R.drawable.ic_sanz_timer,Action.GUIDE)
+                item("스톱워치 탭 열기",R.drawable.ic_sanz_watch,Action.STOPWATCH)
+            }
+            Routes.SETTINGS -> {
+                item("저장 공간 열기",R.drawable.ic_sanz_apps,Action.STORAGE)
+                item("절전 모드 설정 열기",R.drawable.ic_sanz_settings,Action.BATTERY)
+            }
+            else -> {
+                when {
+                    ReadingPosition.supported(app.pkg) -> item(
+                        if(app.pkg==ReadingPosition.READEST) "열어 둔 책 전체 요약" else "열어 둔 글 전체 요약",
+                        R.drawable.ic_sanz_book,Action.READ)
+                    app.pkg in Routes.calculator -> item("계산 예시 · 12 + 7",R.drawable.ic_sanz_plus,Action.MATH)
+                    app.pkg in Destination.GALLERY.apps -> item("이미지 질문",R.drawable.ic_sanz_image,Action.IMAGE)
+                    app.pkg==HomeApps.YOUTUBE -> item("영상 검색",R.drawable.ic_sanz_search,Action.SEARCH)
+                    AppMission.eligible(app) -> item("앱에서 할 일 입력",R.drawable.ic_sanz_touch,Action.CONTROL)
+                }
+                if(WatchPolicy.eligible(app.pkg,app.title)) item("화면 동행",R.drawable.ic_sanz_scan,Action.WATCH)
+            }
+        }
+        if(group.childCount>0) shelf.put(group,12)
+    }
+
+    private fun updatePrompt() {
+        suggestion.text=if(hasHistory && selected==null) "이전 대화 이어가기  ↗" else "“$currentExample” ↗"
+        command.hint=when {
+            chatting -> "이어서 물어보세요"
+            selected!=null -> "직접 요청하기"
+            else -> "메시지 입력"
+        }
+    }
+
+    private fun updateKeyboard(ime:Boolean) {
+        keyboard=ime
+        shelf.visibility=if(ime) View.GONE else View.VISIBLE
+        quick.visibility=if(ime || selected!=null) View.GONE else View.VISIBLE
+        suggestion.visibility=if(ime) View.GONE else View.VISIBLE
+        val compactHeight=host.resources.configuration.screenHeightDp<520
+        chrome.visibility=if(ime && compactHeight) View.GONE else View.VISIBLE
+        follow.visibility=if(ime || follow.childCount==0) View.GONE else View.VISIBLE
+        contextBar.visibility=if(ime && compactHeight) View.GONE else View.VISIBLE
+        if(ime && chatting) revealPreview()
+        if(ime) homeScroll.scrollTo(0,0)
+        pages.post { fitHero(); joinPanels() }
+    }
+
+    private fun fitHero() {
+        if(pages.height<=0 || chatting) return
+        val desired=if(keyboard) (pages.height-px(122)).coerceIn(px(66),px(181))
+            else minOf(px(if(selected==null) 234 else 184),(pages.width*.60f).toInt(),
+            (pages.height-shelf.height-px(if(selected==null) 214 else 159)).coerceAtLeast(px(117)))
+        if(desired!=bigOrb.layoutParams.height) bigOrb.layoutParams=LinearLayout.LayoutParams(desired,desired)
+    }
+    private fun joinPanels() {
+        val page=if(chatting) chat else shelf
+        (page.background as SanzSurface).join(below=footer.height)
+        (if(chatting) chatFooter else homeFooter).join(above=if(!chatting && keyboard) 0 else page.height)
+    }
+    private fun render() {
+        val prefs=options.visibility==View.VISIBLE
+        val homePage=!prefs && !chatting
+        val chatPage=!prefs && chatting
+        fun View.display(show:Boolean) { visibility=if(show) View.VISIBLE else View.GONE }
+        pages.clipChildren=!homePage || homeScroll.scrollY>0
+        homeScroll.display(homePage)
+        settingsScroll.display(prefs)
+        chat.display(chatPage)
+        menu.display(homePage && selected==null)
+        goBack.display(chatPage || homePage && selected!=null)
+        back.display(prefs)
+        settings.display(homePage)
+        newChat.display(chatPage)
+        chrome.getChildAt(chrome.childCount-1).display(prefs)
+        brandOrb.display(!homePage)
+        mast.text=if(prefs) "설정" else "SANZ"
+        footer.display(!prefs)
+        footer.background=if(homePage) homeFooter else chatFooter
+        joinPanels()
+        host.window.navigationBarColor=Color.parseColor(if(homePage) "#B8CFFF" else "#DFEBFF")
+        updatePrompt()
+        inputChanged()
+    }
+
+    fun inputChanged() {
+        val sending=command.text.isNotBlank() && !listening
+        check.visibility=if(sending) View.VISIBLE else View.GONE
+        voice.visibility=if(sending) View.GONE else View.VISIBLE
+    }
+
+    fun showOptions(show:Boolean) {
+        closeTools()
+        options.visibility=if(show) View.VISIBLE else View.GONE
+        render()
+        if(show) settingsScroll.scrollTo(0,0)
+    }
+
+    fun showHome() {
+        chatting=false
+        options.visibility=View.GONE
+        render()
+        homeScroll.scrollTo(0,0)
+        homeScroll.post { fitHero() }
+    }
+
+    fun showChat() {
+        closeTools()
+        val animate=!chatting && bigOrb.isShown && !keyboard
+        val origin=IntArray(2)
+        if(animate) bigOrb.getLocationInWindow(origin)
+        chatting=true
+        options.visibility=View.GONE
+        render()
+        if(animate) {
+            chat.translationY=px(56).toFloat()
+            chat.animate().translationY(0f).setDuration(295).start()
+            brandOrb.post {
+                if(!brandOrb.isShown || !chatting) return@post
+                val end=IntArray(2)
+                brandOrb.getLocationInWindow(end)
+                val scale=(bigOrb.width.toFloat()*1.75f/brandOrb.width.coerceAtLeast(1)).coerceIn(1f,7f)
+                brandOrb.scaleX=scale
+                brandOrb.scaleY=scale
+                brandOrb.translationY=(origin[1]-end[1]+(bigOrb.height*1.75f-brandOrb.height)/2)
+                brandOrb.translationX=(origin[0]-end[0]+(bigOrb.width*1.75f-brandOrb.width)/2)
+                brandOrb.animate().translationX(0f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(330).start()
+            }
+        }
+        revealPreview()
+    }
+
+    private fun append(view:View) {
+        if(transcript.childCount>=12) transcript.removeViewAt(0)
+        transcript.put(view,if(transcript.childCount==0) 0 else 14)
+        updatePrompt()
+    }
+    fun asked(value:String) {
+        showChat()
+        followUp(emptyList())
+        val bubble=label(value,16,white,true).apply {
+            background=box(blue,21).also {
+                val r=px(21).toFloat()
+                val c=px(5).toFloat()
+                it.cornerRadii=floatArrayOf(r,r,r,r,c,c,r,r)
+            }
+            setPadding(px(16),px(12),px(16),px(12))
+            maxWidth=(host.resources.displayMetrics.widthPixels*.81).toInt()
+            setOnClickListener { if(!locked) draft(value) }
+        }
+        append(row().apply {
+            gravity=Gravity.END
+            put(bubble,width=WRAP_CONTENT)
+        })
+    }
+    fun draft(value:String) {
+        command.setText(value)
+        command.setSelection(command.length())
+        command.requestFocus()
+        command.post { host.getSystemService(InputMethodManager::class.java).showSoftInput(command,0) }
+    }
+    fun answer(text:String,diagram:TabName?=null) {
+        showChat()
+        append(col().apply {
+            put(row().apply {
+                addView(host.orb().apply { background=box(navy,16); scaleType=ImageView.ScaleType.CENTER_CROP },
+                    LinearLayout.LayoutParams(px(28),px(28)))
+                put(label("샌즈",14,ink,true),width=WRAP_CONTENT,gap=7)
+            })
+            put(label(text,16).apply {
+                setLineSpacing(px(5).toFloat(),1f)
+                accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE
+            },6)
+            if(diagram!=null) put(clockDiagram(diagram),9)
+        })
+        revealPreview()
+    }
+    private fun clockDiagram(active:TabName) = row().apply {
+        background=box(white,18,"#D7E4F7")
+        setPadding(px(6),px(7),px(6),px(7))
+        val icons=listOf(TabName.ALARM to R.drawable.ic_sanz_alarm,TabName.WORLD to R.drawable.ic_sanz_clock,
+            TabName.TIMER to R.drawable.ic_sanz_timer,TabName.WATCH to R.drawable.ic_sanz_watch)
+        icons.forEach { (tab,res) ->
+            val here=active==tab
+            put(label(tab.label,12,if(here) ink else muted,here).apply {
+                setCompoundDrawablesRelative(null,host.symbol(res,if(here) ink else muted,21),null,null)
+                compoundDrawablePadding=px(4)
+                setPadding(0,px(6),0,px(6))
+                if(here) background=box("#FFFBEC",15,"#E5A000").apply { setStroke(px(2),Color.parseColor("#E5A000")) }
+                gravity=Gravity.CENTER
+                isSelected=here
+            },width=0,weight=1f)
+        }
+    }
+    fun followUp(labels:List<String>, choose:(String)->Unit=onText) {
+        follow.removeAllViews()
+        follow.setPadding(px(10),0,px(14),0)
+        labels.forEach { name ->
+            follow.put(button(name,white,link,13).apply {
+                background=RippleDrawable(ColorStateList.valueOf(0x18002ACC),box(white,22,"#C1D6FF"),null)
+                setOnClickListener { if(!locked) choose(name) }
+            },width=if(compact || name.length>12) 0 else WRAP_CONTENT,
+                weight=if(compact || name.length>12) 1f else 0f,gap=5)
+        }
+        follow.visibility=if(labels.isEmpty() || keyboard) View.GONE else View.VISIBLE
+    }
+    fun clearHistory() {
+        transcript.removeAllViews()
+        showSummary(null)
+        followUp(emptyList())
+        updatePrompt()
+    }
+    fun showSummary(item:ArticleSummary?) {
+        if (summary.childCount>0) followUp(emptyList())
+        summary.removeAllViews()
+        if (item == null) return
+        showChat()
+        // Keep excerpts in the temporary summary only. Dismissing it also drops these shortcuts.
+        val focus=label("",16,ink).apply {
+            visibility=View.GONE
+            background=box(white,20,"#D7E4F7")
+            setPadding(px(16),px(12),px(16),px(12))
+            accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        summary.put(focus,10)
+        summary.put(host.summaryCard(item,false) { showSummary(null) },12)
+        val lines=linkedMapOf<String,String>()
+        val lead=item.paragraph?.let { DetailReader.split.split(it,2).firstOrNull() }
+            ?: item.highlights.firstOrNull()
+        if (!lead.isNullOrBlank()) lines["핵심 한 문장"]=lead
+        item.excerpts.lastOrNull()?.takeIf { it!=lead }?.let { lines["마지막 발췌"]=it }
+        followUp(lines.keys.toList()) { name ->
+            focus.text=lines[name]
+            focus.visibility=View.VISIBLE
+            revealPreview()
+        }
+        revealPreview()
+    }
+    fun revealPreview() {
+        chatScroll.post {
+            if(!chatting || !chatScroll.isAttachedToWindow) return@post
+            val target=when {
+                result.isShown -> result
+                summary.childCount>0 -> summary
+                else -> null
+            }
+            val end=(log.height-chatScroll.height).coerceAtLeast(0)
+            chatScroll.scrollTo(0,if(target==null) end else minOf(end,(target.top-px(8)).coerceAtLeast(0)))
+        }
+    }
+    fun lock(value:Boolean,listening:Boolean=false) {
+        locked=value
+        this.listening=listening
+        fun walk(view:View) {
+            if(view is android.view.ViewGroup) {
+                for(n in 0 until view.childCount) walk(view.getChildAt(n))
+            }
+            if(view.isClickable || view is EditText) {
+                view.isEnabled=!value || (listening && (view===voice || view===bigOrb))
+            }
+        }
+        walk(root)
+        if(dialog!=null) closeTools()
+        voice.contentDescription=if(listening) "듣기 중단" else "말하기"
+        voice.setImageDrawable(host.symbol(if(listening) R.drawable.ic_sanz_stop else R.drawable.ic_sanz_mic,white,23))
+        voice.alpha=if(value && !listening) .55f else 1f
+        plus.alpha=if(value) .5f else 1f
+        inputChanged()
     }
 }
