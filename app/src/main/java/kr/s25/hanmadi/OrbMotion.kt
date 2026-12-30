@@ -6,21 +6,23 @@ import kotlin.math.roundToInt
 
 /** Shared by the large orb and the chat header. All state changes happen on the UI thread. */
 internal class OrbMotion {
-    enum class Mode { IDLE, LISTENING, THINKING }
+    enum class Mode { IDLE, LISTENING, THINKING, SPEAKING }
 
     var mode = Mode.IDLE
         set(value) {
-            field = value
-            if (value != Mode.LISTENING) {
+            if (field != value) {
                 peak = 0f
                 level = 0f
             }
+            field = value
         }
     var phase = 0.0
         private set
     var listening = 0f
         private set
     var thinking = 0f
+        private set
+    var speaking = 0f
         private set
     var level = 0f
         private set
@@ -29,6 +31,9 @@ internal class OrbMotion {
     fun sample(value: Float) {
         if (mode == Mode.LISTENING && value.isFinite()) peak = maxOf(peak, value.coerceIn(0f, 1f))
     }
+    fun word() {
+        if (mode == Mode.SPEAKING) peak = 1f
+    }
 
     fun advance(seconds: Float) {
         // Never catch up after being hidden, suspended, or interrupted by a slow frame.
@@ -36,9 +41,10 @@ internal class OrbMotion {
         val mix = 1f - exp(-7f * dt)
         listening += ((if (mode == Mode.LISTENING) 1f else 0f) - listening) * mix
         thinking += ((if (mode == Mode.THINKING) 1f else 0f) - thinking) * mix
+        speaking += ((if (mode == Mode.SPEAKING) 1f else 0f) - speaking) * mix
         level += (peak - level) * (1f - exp(-dt * if (peak > level) 28f else 7f))
         peak *= exp(-dt * 12f)
-        phase += dt * (.88f + .35f * listening + .90f * thinking + 1.35f * level)
+        phase += dt * (.88f + .35f * listening + .90f * thinking + .52f * speaking + 1.35f * level)
     }
 
     companion object {

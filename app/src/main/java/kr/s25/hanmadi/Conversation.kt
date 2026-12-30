@@ -32,6 +32,9 @@ internal data class ChatReply(val text: String, val next: List<String> = emptyLi
 /** Volatile dialogue state. Only explicit user input goes back to Planner or AppMission. */
 internal class Conversation {
     private val turns = ArrayDeque<Exchange>()
+    private var awaitingNews = false
+    private val newsRequest = Regex("(?:오늘|최신)?(?:주요)?뉴스(?:를)?(?:좀)?(?:알려|보여|찾아|읽어)(?:줘|주세요|줄래요?)?")
+    private val newsTopic = Regex("(경제|사회|문화|과학|스포츠|국제|정치|세계|기술|연예|it)(?:분야|쪽|뉴스)?(?:으?로|이야|요)?(?:해줘|부탁해)?")
     var app: LauncherApp? = null
         private set
     private var search: LauncherApp? = null
@@ -54,6 +57,7 @@ internal class Conversation {
         "(?:한줄로|한문장으로|짧게)(?:요약해|정리해|말해)|" +
         "(?:다른)?예시(?:도|를)?(?:들어|보여|알려))(?:줘|주세요|줄래요?)?")
     fun select(target: LauncherApp?) {
+        awaitingNews = false
         app = target
         search = null
         lastClock = null
@@ -66,6 +70,7 @@ internal class Conversation {
     }
 
     fun offered(plan: Plan, catalog: AppCatalog = AppCatalog.EMPTY) {
+        awaitingNews = false
         turns.clear()
         val mission = (plan as? Plan.Control)?.mission
         val task = (plan as? Plan.Phone)?.task
@@ -105,8 +110,20 @@ internal class Conversation {
         return null
     }
 
+    // Only one adjacent, allow-listed user reply can supply a topic. Never use generated prose.
+    fun newsSearch(input: String): String? {
+        val expected = awaitingNews
+        awaitingNews = false
+        if (!expected || !Planner.allowed(input)) return null
+        val topic = newsTopic.matchEntire(Planner.compact(input))?.groupValues?.get(1) ?: return null
+        return "오늘 " + topic + " 뉴스 검색해 줘"
+    }
+
     fun basic(input: String, catalog: AppCatalog = AppCatalog.EMPTY): ChatReply? {
         val s = Planner.compact(input)
+        awaitingNews = newsRequest.matches(s)
+        if (awaitingNews) return ChatReply("어떤 분야의 뉴스가 궁금하세요? 분야를 알려 주시면 검색할 앱을 고를 수 있어요.",
+            listOf("경제 쪽으로","스포츠 뉴스"))
         val tabName = clockQuestion.matchEntire(s)?.groupValues?.get(1)
         if (tabName != null) {
             val timer = tabName == "타이머"
@@ -129,17 +146,20 @@ internal class Conversation {
         }
     }
 
+    private val recall = Regex("(?:아까|처음에|방금|앞에서|이전에)(?:내가|우리가)?(?:뭐라고했지|뭘물어봤지|했던얘기|한말|그얘기)(?:다시)?(?:알려줘|말해줘|기억나)?")
     fun isChatFollowUp(input: String) = turns.isNotEmpty() && Planner.allowed(input) &&
-        CompanionPolicy.valid(input) && elaborate.matches(Planner.compact(input))
+        CompanionPolicy.valid(input) && Planner.compact(input).let { elaborate.matches(it) || recall.matches(it) }
 
     fun remember(q: String, answer: String, keepTopic: Boolean = false) {
         if (!keepTopic) {
             search = null
             lastClock = null
         }
-        if (!CompanionPolicy.valid(q) || !CompanionPolicy.safeText(answer)) return
-        if (turns.size == 2) turns.removeFirst()
-        turns.addLast(Exchange(q,answer.take(300)))
+        if (!CompanionPolicy.valid(q) || response(answer) == null) return
+        if (turns.size == 6) turns.removeFirst()
+        turns.addLast(Exchange(q,answer.replace('\n',' ').take(300)))
+        while (turns.size > 1 && turns.sumOf { it.question.length + it.answer.length } > 1500)
+            turns.removeFirst()
     }
     fun prompt(q: String): String {
         require(CompanionPolicy.valid(q))

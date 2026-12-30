@@ -62,7 +62,7 @@ object SpeechAudio {
 }
 
 /** 20 ms mono frames. Require a short run of speech and finish on trailing silence. */
-class SpeechGate {
+class SpeechGate(private val overPlayback: Boolean = false) {
     private var voicedSamples = 0
     private var silentSamples = 0
     // Start work during the pause, but never publish a partial utterance.
@@ -81,10 +81,12 @@ class SpeechGate {
         var power = 0L
         for (i in start until end) power += samples[i].toLong() * samples[i]
         meanSquare = power / (end - start).coerceAtLeast(1)
-        val voiced = power > 270L * 270L * (end - start)
+        val threshold = if (overPlayback && !started) 580L else 270L
+        val voiced = power > threshold * threshold * (end - start)
         if (!started) {
             voicedSamples = if (voiced) voicedSamples + end - start else 0
-            if (voicedSamples >= SpeechAudio.RATE * 60 / 1000) started = true
+            val onsetMs = if (overPlayback) 140 else 60
+            if (voicedSamples >= SpeechAudio.RATE * onsetMs / 1000) started = true
         } else silentSamples = if (voiced) 0 else silentSamples + end - start
         return complete
     }

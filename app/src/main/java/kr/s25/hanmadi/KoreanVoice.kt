@@ -18,7 +18,7 @@ class KoreanVoice(private val context: Context, private val report: (String?, St
     private var capture: VoiceCapture? = null
     val active get() = recognizer != null || capture != null
 
-    fun start(duration: Long = 12_000L) {
+    fun start(duration: Long = 12_000L, overPlayback: Boolean = false) {
         stop()
         if (VoiceCapture.enabled(context)) {
             val session = VoiceCapture(context, beginning, level, transcribing) { text, message ->
@@ -26,9 +26,10 @@ class KoreanVoice(private val context: Context, private val report: (String?, St
                 report(text, message)
             }
             capture = session
-            session.start(duration.coerceIn(100L,60_000L))
+            session.start(duration.coerceIn(100L,60_000L), overPlayback)
             return
         }
+        if (overPlayback) return // Never run the system recognizer against our own playback.
         val noKorean = "기기 내 한국어 인식을 사용할 수 없어요. 한국어 언어팩을 확인하거나 글자로 입력하세요."
         try {
             if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {

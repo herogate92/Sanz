@@ -25,7 +25,17 @@ data class DetailPage(val title: String, val sentences: List<String>, val pane: 
         return numbers.sorted()
     }
 
-    fun extract(answer: String) = selectionIndices(answer)?.joinToString(" ") { sentences[it] }
+    // Keep the lead fact and the first explicit restriction together, even when the
+    // ranker selected only the headline fact. Never accept a malformed selection.
+    internal fun withConditions(answer: String): List<Int>? {
+        val picked = selectionIndices(answer) ?: return null
+        val limit = sentences.indexOfFirst(ArticleDigest::restriction)
+        if (limit < 0) return picked
+        return (listOf(0,limit) + picked + sentences.indices.filter { ArticleDigest.restriction(sentences[it]) })
+            .distinct().take(3).sorted()
+    }
+
+    fun extract(answer: String) = withConditions(answer)?.joinToString(" ") { sentences[it] }
 
     companion object {
         private val selection = Regex("""(?:[1-9]|1[0-6])(?:, *(?:[1-9]|1[0-6]))?""")
@@ -35,6 +45,18 @@ data class DetailPage(val title: String, val sentences: List<String>, val pane: 
 /** Rank only sentences already selected on verified screens. No generated prose or action codes. */
 internal object ArticleDigest {
     fun key(text: String) = text.filterNot(Char::isWhitespace).trimEnd('.', '。', '!', '?')
+
+    private val condition = Regex("금지|출입제한|통행제한|이용제한|입장제한|휴무|휴관|사전예약필수|접수마감|운행중단|" +
+        "(?:출입|이용|운행|탑승|통행|입장|반입|참여|신청|예약|주차|개방)(?:이|은|는|을|할|하실|할수|하실수)?(?:불가|없|안된|금지|제한)|" +
+        "(?:경우|대상|기간|날|일|요일|시간|차량|어린이|미만)(?:은|는|을)?제외")
+    fun restriction(text: String) = condition.containsMatchIn(key(text))
+
+    fun bounded(lines: List<String>, cap: Int): List<String> {
+        val head=lines.take(cap)
+        if (lines.size<=cap || head.any(::restriction)) return head
+        val limit=lines.drop(cap).firstOrNull(::restriction) ?: return head
+        return head.dropLast(1)+limit
+    }
 
     // A serial heading may change while the entire passage is repeated. Preserve
     // the original dated excerpts in the expanded view and keep quantities intact.
@@ -71,7 +93,10 @@ internal object ArticleDigest {
         }
         var middle = source.subList(1,source.lastIndex)
         while (middle.size > 12) middle = middle.chunked(12).flatMap(::select)
-        return listOf(source.first()) + select(middle) + source.last()
+        val ranked = listOf(source.first()) + select(middle) + source.last()
+        val limit = source.firstOrNull(::restriction)
+        if (limit == null || ranked.any(::restriction)) return ranked
+        return source.filter { it == limit || it == ranked[0] || it == ranked[1] || it == ranked.last() }
     }
 }
 
@@ -166,7 +191,8 @@ internal class DetailReader(private val title: String) {
             if (ResultTitle.sponsored(line.text)) { boundary = true; break }
             for (part in split.split(line.text)) {
                 val text = part.trim().replace(spaces," ")
-                if (text.length !in 14..125 || text.count(Char::isLetter) < 8 ||
+                val shortCondition = text.length in 4..125 && ArticleDigest.restriction(text)
+                if ((!shortCondition && (text.length !in 14..125 || text.count(Char::isLetter) < 8)) ||
                     Planner.compact(text) == key || !safe(text) || misleading.containsMatchIn(text)) continue
                 if (picked.add(text)) line.path?.let(visibleSources::add)
             }
@@ -174,7 +200,7 @@ internal class DetailReader(private val title: String) {
         if (picked.isEmpty()) return null
         val body = if (boundary) pane?.copy(forward=null) else pane
         val cap = if (pane == null) 8 else 16
-        return DetailPage(title,picked.take(cap),body,header.path,clipped || truncated || picked.size > cap)
+        return DetailPage(title,ArticleDigest.bounded(picked.toList(),cap),body,header.path,clipped || truncated || picked.size > cap)
     }
 
     companion object {

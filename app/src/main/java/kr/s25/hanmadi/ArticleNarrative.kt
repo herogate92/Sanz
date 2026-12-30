@@ -49,6 +49,8 @@ internal class ArticleNarrative private constructor(
         val evidence = sentences.joinToString("\n",prefix="$title\n")
         val numbers = number.findAll(evidence).map { it.value }.toSet()
         if (number.findAll(text).any { it.value !in numbers }) return null
+        val condition = sentences.firstOrNull(ArticleDigest::restriction)
+        if (condition != null && ArticleDigest.key(condition) !in ArticleDigest.key(text)) return null
         if (lines.all { line -> sentences.any { ArticleDigest.key(it) == ArticleDigest.key(line) } })
             return null
         return text
@@ -95,6 +97,7 @@ internal class ArticleNarrative private constructor(
                 val keys = texts.mapTo(hashSetOf(),ArticleDigest::key)
                 return body.indices.filter { ArticleDigest.key(body[it]) in keys }
             }
+            body.indexOfFirst(ArticleDigest::restriction).takeIf { it>=0 }?.let(::add)
             spread(positions(highlights))
             spread(positions(selected))
             spread(body.indices.toList())

@@ -85,6 +85,16 @@ public class Probe extends Instrumentation {
             ask("그럼 그거 열어 줘");
             await("시계 · 타이머",6);
             await("내 루틴에 저장됨",6);
+        } else if (op.equals("topic")) {
+            ask("오늘 뉴스 좀 알려 줘");
+            tap(await("경제 쪽으로",5));
+            await("조작할 앱 선택",5);
+            type("나래톡");
+            tap(await(FIX,5)); // The search field also displays the query.
+            await("오늘 경제 뉴스 검색해 줘",5);
+            tap(await("작업 확인",5));
+            await("조작 시작",6);
+            if (!current(false).contains(FIX)) throw new IllegalStateException("wrong target");
         } else if (op.equals("query")) {
             ask("유튜브에서 고양이 검색해 줘");
             await("조작 시작",65);
@@ -118,7 +128,7 @@ public class Probe extends Instrumentation {
         getContext().startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
             .setClassName(SANZ,SANZ+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         sleep(1100);
-        if (op.equals("timer") || op.equals("query") || op.equals("dialogue")) {
+        if (op.equals("timer") || op.equals("query") || op.equals("dialogue") || op.equals("topic")) {
             dialogue(op);
             return;
         }
@@ -173,7 +183,8 @@ public class Probe extends Instrumentation {
                 if (chat && !actual.contains("로컬 기록 안녕"))throw new IllegalStateException("message missing");
                 if (op.equals("feed") && !actual.contains("강변을 달린")) throw new IllegalStateException("feed missing");
                 if (steer && (!changed || !actual.contains("메시지 입력"))) throw new IllegalStateException("old command executed");
-                if (op.equals("news") && (!actual.contains("산책로가 토요일")||!now.contains("산책로")))
+                if (op.equals("news") && (!actual.contains("산책로가 토요일") ||
+                    !now.contains("산책로가 토요일") || !now.contains("자전거는 출입할 수 없다")))
                     throw new IllegalStateException("summary missing");
                 note("PASS "+op);
                 return;

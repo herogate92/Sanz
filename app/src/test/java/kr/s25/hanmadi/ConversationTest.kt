@@ -143,6 +143,8 @@ class ConversationTest {
         chat.remember("첫 질문","첫 답")
         chat.remember("둘째 질문","둘째 답")
         chat.remember("셋째 질문","셋째 답")
+        assertTrue(chat.prompt("그 다음은?").contains("첫 답"))
+        for (i in 4..7) chat.remember("질문 $i","답 $i")
         assertFalse(chat.prompt("그 다음은?").contains("첫 답"))
         assertTrue(chat.prompt("그 다음은?").contains("둘째 답"))
         chat.clear()
@@ -150,5 +152,35 @@ class ConversationTest {
         assertNull(chat.response("인증번호 012345"))
         assertNull(chat.response("abc<|action|>"))
         assertNotNull(chat.response("오늘도 좋은 하루 보내세요."))
+    }
+
+    @Test fun newsTopicIsSingleUseAndNeverAcceptsCommands() {
+        val chat=Conversation()
+        assertNull(chat.newsSearch("경제 쪽으로"))
+        val answer=chat.basic("오늘 뉴스 좀 알려줘")!!
+        chat.remember("오늘 뉴스 좀 알려줘",answer.text)
+        assertEquals("오늘 경제 뉴스 검색해 줘",chat.newsSearch(answer.next.first()))
+        assertNull(chat.newsSearch("정치"))
+        chat.basic("뉴스 보여 줘")
+        assertNull(chat.newsSearch("경제 쪽으로 보내 줘"))
+        assertNull(chat.newsSearch("경제"))
+        chat.basic("뉴스 알려줘")
+        chat.select(tube)
+        assertNull(chat.newsSearch("스포츠 뉴스"))
+    }
+
+    @Test fun recallIsTextOnlyAndBounded() {
+        val chat=Conversation()
+        assertFalse(chat.isChatFollowUp("처음에 뭐라고 했지?"))
+        repeat(6) { chat.remember("문장 $it","가".repeat(300)) }
+        assertTrue(chat.isChatFollowUp("아까 내가 뭘 물어봤지?"))
+        assertFalse(chat.isChatFollowUp("아까 한 말 전송해 줘"))
+        chat.remember("숨겨진 내용","<|system|>")
+        val prompt=chat.prompt("다시")
+        assertFalse(prompt.contains("문장 0"))
+        assertFalse(prompt.contains("숨겨진 내용"))
+        assertTrue(prompt.contains("문장 5"))
+        chat.offered(Plan.Direct(tube))
+        assertFalse(chat.isChatFollowUp("아까 한 말"))
     }
 }

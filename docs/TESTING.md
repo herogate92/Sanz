@@ -1,6 +1,37 @@
-# SANZ 2.13.0 · Test coverage and limits
+# SANZ 2.14.0 · Test coverage and limits
 
 [English overview](../README.md) · [한국어 소개](../README.ko.md)
+
+## 2.14.0 · Build 34
+
+Android 16 전용 가상 기기에서 2.13.0의 타이머 루틴과 Gemma 4 E2B 모델을 유지한 채 테스트 빌드와 최종 APK를 순서대로 덮어 설치했습니다. 단위 테스트 349개와 가상 기기 시나리오 12개가 통과했습니다. 별도 테스트 빌드에 한국어 녹음을 넣어 Gemma 받아쓰기, 기기 내 음성 합성, 다시 듣기, 말과 버튼으로 끼어들기를 확인했습니다. 실물 휴대폰의 마이크와 스피커, 반향 제거 성능은 확인하지 않았습니다.
+
+### Signed APK
+
+- All 349 unit tests in 29 suites passed. Release lint reported zero errors and three existing warnings for the target SDK, compile SDK and available space check. The build verified the signature, alignment, launcher, ABIs and unchanged permissions. The signing certificate matched 2.13.0.
+- The installed APK and the release file both had SHA-256 `6f5e3fefc0662c42ee4dcf410ffa029fb0cedfe8aaab0996844a23956a67f0fe`. The APK is non-debuggable. It contains no test recordings, fixture package or simulation hooks.
+- The app ID, initial install time and data directory identifiers were unchanged across in-place updates. Settings still showed a verified Gemma 4 E2B model and enabled Gemma dictation. The timer review showed **내 루틴에 저장됨**. This was a dedicated Android 16 x86_64 emulator. Sideloading with the system file manager and Play Protect decisions on other devices remain unverified.
+- We started voice conversation from home and the **+** menu, stopped it, switched away while listening and returned. Listening stayed off on return. Tapping the orb still started one-shot dictation.
+
+The [emulator driver](../tools/phone-test) ran these twelve cases with the release APK. The messaging fixture has no external recipients.
+
+| Scenarios | Observed behavior |
+|---|---|
+| `topic`, `news` | “경제 쪽으로” filled the search goal for a user-selected app and stopped for review. A separate latest-article summary included the Saturday opening time and the ban on bicycles. |
+| `timer`, `query`, `dialogue` | A clock follow-up kept the timer target, changing the search to 강아지 required review, and Gemma answered a one-line follow-up without opening another app. |
+| `steer`, `chat`, `cancel` | A new instruction replaced an in-flight decision. The local fixture recorded the approved message. Cancelling left it unsent. |
+| `files`, `clock` | Files showed the Images folder. Clock showed the stopwatch at zero. |
+| `art`, `feed` | SANZ located the correct watercolor and reported 바람관 7층 from the exhibit text. The requested feed opened. |
+
+The retry limit, duplicate tap detection and rejection of stale speech callbacks also have unit tests. We did not induce a real launcher failure.
+
+### Voice and rendering
+
+In a separate debug copy, 16 kHz mono PCM frames replaced microphone reads. Gemma transcribed “안녕하세요”. Without an installed offline Korean voice the answer appeared as text and the next recording was accepted. With the Korean voice pack, Android's local `ko-kr-x-ism-local` voice produced 286,320 bytes of non-silent audio. The completion callback arrived after about six seconds. SANZ reopened listening about 0.3 seconds later, recognized “시계 앱에서 타이머를 열어줘” and stopped at the Clock review. The [reply screenshot](voice/reply.png) comes from this test.
+
+Separate runs interrupted real synthesis by tapping **끼어들기** and by injecting the second recording during playback. Both reached the correct review. Injecting audio bypassed the hardware echo canceller. The emulator had host audio disabled, so these checks do not measure acoustic echo, intelligibility, speaker volume or physical microphone sensitivity.
+
+Two six-second idle samples on the same emulator each produced 182 frames. Listening produced 241 frames in four seconds. Background rendering produced zero frames in two seconds. The median scheduled idle interval remained 33.3 ms. Android still counted 171 and 175 late frames in the two idle runs, compared with 181 of 182 and 182 of 184 on 2.13.0. The listening run had three late frames. These results show steady scheduling with substantial idle deadline misses on this emulator. Real-device frame timing remains unmeasured.
 
 ## 2.13.0 · Build 33
 

@@ -90,6 +90,8 @@ internal class PhoneSession(
         return if (next>time) (next-time).coerceIn(25L,250L) else 200L
     }
     private var launchUntil = start+10_000L
+    private val launchRetry = LaunchRetry()
+    private var awaitingRetry = false
     private var missingSince = 0L
     private var confirmationUntil = 0L
     private var outcome: String? = null
@@ -123,9 +125,14 @@ internal class PhoneSession(
         bar.show()
         status("앱을 여는 중")
         watchTarget()
-        activity.startActivity(intent)
+        try { activity.startActivity(intent) }
+        catch (failure: RuntimeException) {
+            if (!launchRetry.offer(host.rootInActiveWindow?.packageName?.toString(),host.packageName,actions))
+                throw failure
+            offerRelaunch()
+        }
         LocalModel.prepareControl(model,host.cacheDir,gpu)
-        prepareMessage()
+        if (!awaitingRetry) prepareMessage()
         handler.postDelayed(tick,nextTick())
     }
     private fun prepareMessage() {
@@ -167,12 +174,36 @@ internal class PhoneSession(
         val root = host.rootInActiveWindow ?: return null
         return PhoneWindow.read(root,task.app.pkg)
     }
+    private fun offerRelaunch() {
+        awaitingRetry=true
+        cancelJob()
+        confirm("앱을 열지 못했어요","${task.app.title} 앱을 다시 열까요? 아직 실행한 동작은 없어요.","다시 열기") {
+            if (!awaitingRetry || host.rootInActiveWindow?.packageName?.toString()!=host.packageName)
+                return@confirm finish("화면이 바뀌어 앱을 다시 열지 않았어요.")
+            val intent=Launchers.intent(host,task.app) ?: return@confirm finish("앱을 다시 선택하세요.")
+            awaitingRetry=false
+            missingSince=0
+            sawLaunch=false
+            launchUntil=now()+10_000
+            status("앱을 다시 여는 중")
+            host.startActivity(intent)
+            prepareMessage()
+        }
+    }
+
     private fun poll() {
         if (!active()) return finish("시간이 지났거나 화면이 잠겼어요.")
         if (inputId != null) return
         val root = host.rootInActiveWindow
+        if (awaitingRetry) {
+            if (now()>=confirmationUntil || root?.packageName?.toString()!=host.packageName)
+                finish("앱을 다시 열지 않고 멈췄어요.")
+            return
+        }
         if (root?.packageName?.toString() != task.app.pkg) {
             if (now() < launchUntil) return
+            if (launchUntil!=0L && !paused && launchRetry.offer(root?.packageName?.toString(),host.packageName,actions))
+                return offerRelaunch()
             // A transient system window must never receive an action.
             if (missingSince == 0L) {
                 missingSince=now()
@@ -180,7 +211,8 @@ internal class PhoneSession(
                 transition=null
                 if (card.visible) return finish(outcome ?: "확인 중 창이 바뀌어 실행하지 않았어요.")
             }
-            if (now()-missingSince > 1_600) finish(outcome ?: "대상 앱이 바뀌어 멈췄어요.")
+            if (now()-missingSince > 1_600) finish(outcome ?: if (launchUntil!=0L)
+                "요청한 앱을 확인하지 못했어요. 앱을 직접 연 뒤 다시 요청하세요." else "대상 앱이 바뀌어 멈췄어요.")
             return
         }
         if (missingSince != 0L) {
@@ -188,6 +220,7 @@ internal class PhoneSession(
             due=now()+400L
         }
         if (launchUntil != 0L) {
+            launchRetry.close()
             launchUntil=0L
             // The first window can still be moving after Android reports it active.
             // A changing signature would discard even a correct model decision.
@@ -602,6 +635,7 @@ internal class PhoneSession(
     }
     private fun toggle() {
         if (ended || inputId != null) return
+        if (awaitingRetry) return finish("앱을 다시 열지 않고 멈췄어요.")
         if (outcome != null) return finish(outcome!!)
         cancelJob()
         card.close()
@@ -612,6 +646,7 @@ internal class PhoneSession(
     }
     private fun input() {
         if (ended || inputId != null) return
+        if (awaitingRetry) return finish("앱을 다시 열지 않고 멈췄어요.")
         guarded {
             cancelJob()
             card.close()
@@ -630,6 +665,12 @@ internal class PhoneSession(
     fun steer(request:String) {
         guarded {
             if (inputId==null || !active() || !PhoneTools.valid(request)) return@guarded finish("새 지시를 받지 못했어요.")
+            cancelJob()
+            launchRetry.close()
+            sawLaunch=false
+            missingSince=0L
+            confirmationUntil=0L
+            priorPackages=emptySet()
             inputId=null
             outcome=null
             paused=false
@@ -651,6 +692,7 @@ internal class PhoneSession(
             launchUntil=now()+5_000
             bar.show()
             status("새 요청 확인 중")
+            prepareMessage()
         }
     }
     fun finish(message: String) {

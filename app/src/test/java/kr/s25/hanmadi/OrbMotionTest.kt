@@ -4,6 +4,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class OrbMotionTest {
+    @Test fun outputPulsesIgnoreMicEchoAndStopWhenListeningResumes() {
+        val motion=OrbMotion()
+        motion.mode=OrbMotion.Mode.SPEAKING
+        motion.sample(1f)
+        repeat(15){motion.advance(.05f)}
+        assertEquals(0f,motion.level,0f)
+        assertTrue(motion.speaking>.99f)
+        motion.word()
+        motion.advance(.05f)
+        assertTrue(motion.level>.7f)
+        motion.mode=OrbMotion.Mode.LISTENING
+        motion.word()
+        repeat(15){motion.advance(.05f)}
+        assertEquals(0f,motion.level,0f)
+        assertTrue(motion.speaking<.01f && motion.listening>.99f)
+    }
+
     @Test fun frameBudgetTracksDisplayAndPowerWithoutChangingMotionSpeed() {
         fun frames(hz: Int, mode: OrbMotion.Mode, limited: Boolean): Int {
             val delay = OrbMotion.frameDelayMs(mode, hz.toFloat(), limited)

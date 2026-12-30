@@ -185,6 +185,31 @@ class PhoneEvidenceTest {
         assertNull(PhoneEvidence(goal,detail(report),origin).summaryPage())
     }
 
+    @Test fun shortRestrictionsRemainVerbatimEvenWhenTheRankerOmitsThem() {
+        val fresh=entry("방금 전",170)
+        val origin=proof(sort,fresh).selection(fresh)
+        val lead="마을 강변 산책로가 토요일 오전 열 시부터 개방된다."
+        for (limit in listOf("자전거는 출입할 수 없다.","월요일 휴관","주차 불가","사진 촬영 금지")) {
+            val article=item("$lead 새로 만든 산책로는 2km다. $limit",180).copy(tap=false)
+            val view=detail(report).copy(items=detail(report).items+article)
+            val page=PhoneEvidence(goal,view,origin).summaryPage()!!
+            assertEquals("$lead $limit",page.extract("1"))
+            assertEquals("$lead 새로 만든 산책로는 2km다. $limit",page.extract("2"))
+            assertTrue(ScreenReading.excerpts(page,"1")!!.endsWith(limit))
+            assertNull(ScreenReading.excerpts(page,"0"))
+        }
+    }
+
+    @Test fun restrictionOutsideRankingWindowSurvivesWithoutTrustingModelText() {
+        val note="일요일에는 차량 통행 금지."
+        val lines=(1..18).map { "안내문 $it 번에 소개된 장소입니다." } + note
+        assertEquals(note,ArticleDigest.bounded(lines,12).last())
+        val kept=ArticleDigest.highlights(report,lines+listOf("아침 아홉 시에 문을 엽니다.")) { "1,2" }
+        assertTrue(note in kept)
+        val narrative=ArticleNarrative.from(report,listOf(lines),kept,kept,false)!!
+        assertNull(narrative.accept("여러 장소를 소개한 안내문입니다."))
+    }
+
     @Test fun summarySkipsAReorderedHeadlineButKeepsDifferentQuantities() {
         val title="여름 방학 도서관 특집, 도서관 체험 교실 3회 진행"
         val post=entry("1분 전",150,title)

@@ -81,11 +81,12 @@ internal class PhoneEvidence(val goal: String, val screen: PhoneScreen, private 
         val lines=labels.asSequence().filter { !it.tap && it.top>header.top }
             .flatMap { DetailReader.split.splitToSequence(it.label) }
             .map { it.trim().trimStart('•','-','▪').trim() }
-            .filter { it.length in 14..210 && it.count { c -> c in '가'..'힣' } >= 6 &&
+            .filter { it.length in 4..210 &&
+                ((it.length>=14 && it.count { c -> c in '가'..'힣' } >= 6) || ArticleDigest.restriction(it)) &&
                 !it.endsWith('…') && !it.endsWith("...") && !it.endsWith(',') &&
                 DetailReader.safe(it) && !DetailReader.excluded(it) && !matchesTitle(header.label,it) }
-            .distinctBy(ArticleDigest::key).take(12).toList()
-        if (lines.size<3) return null
+            .distinctBy(ArticleDigest::key).take(48).toList().let { ArticleDigest.bounded(it,12) }
+        if (lines.size<2 || (lines.size<3 && lines.none(ArticleDigest::restriction))) return null
         // Publishers sometimes move the subject of the headline to the start of
         // the first bullet and drop a repeated noun. Preserve new words and all
         // quantities, including the order and multiplicity of numeric values.

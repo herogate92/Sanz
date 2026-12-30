@@ -19,6 +19,7 @@ import android.widget.Toast
 class MainActivity : Activity() {
     private lateinit var ui: Screen
     private lateinit var voice: KoreanVoice
+    private lateinit var talk: VoiceSession
     private val review = Review()
     private var catalog: Lazy<AppCatalog> = lazyOf(AppCatalog.EMPTY)
     private val apps get() = catalog.value
@@ -156,6 +157,51 @@ class MainActivity : Activity() {
         ui.answer(answer.text,answer.diagram)
         ui.followUp(answer.next)
         resumeTarget=conversation.target()
+        talk.reply(answer.text)
+    }
+
+    private fun startTalk() {
+        if (!available() || talk.active || !hasWindowFocus()) return
+        if (!micAllowed()) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), TALK_MIC)
+            return
+        }
+        if (ui.command.text.isNotBlank()) {
+            Toast.makeText(this,"작성 중인 메시지를 보내거나 지운 후 시작하세요.",Toast.LENGTH_SHORT).show()
+            return
+        }
+        hideKeyboard()
+        resetPreview()
+        ui.followUp(emptyList())
+        talk.start()
+    }
+
+    // Reviews, errors and app pickers end the hands-free loop. Only a chat answer can resume it.
+    private fun finishTalkRequest() {
+        if (talk.thinking && !busy) talk.stop()
+    }
+
+    private fun bindTalk() {
+        talk = VoiceSession(this,ui,ready = { available() && hasWindowFocus() && micAllowed() },
+            request = { words ->
+                fill(words)
+                preview() // Never opt into the one-shot microphone's automatic app launch setting.
+                finishTalkRequest()
+            }, ended = { message ->
+                if (busy) {
+                    currentJob?.cancel()
+                    currentJob = null
+                    busy = false
+                    resetPreview()
+                }
+                if (message.isNotBlank() && foreground) {
+                    if (ui.chatting) resetPreview(message)
+                    else Toast.makeText(this,message,Toast.LENGTH_SHORT).show()
+                }
+            })
+        ui.startTalk.setOnClickListener { startTalk() }
+        ui.stopTalk.setOnClickListener { talk.stop("음성 대화를 마쳤어요.") }
+        ui.interruptTalk.setOnClickListener { talk.interrupt() }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -164,6 +210,7 @@ class MainActivity : Activity() {
         voice = KoreanVoice(this, ::heard, level = ui::voiceLevel, transcribing = ui::transcribing)
         gemma = model.isFile && prefs.getBoolean("gemma", false)
         bindNavigation()
+        bindTalk()
         ui.observe.setOnClickListener { chooseView(conversation.app) }
         ui.apps.setOnClickListener { chooseApp() }
         ui.control.setOnClickListener { chooseControl() }
@@ -595,8 +642,10 @@ class MainActivity : Activity() {
                 when (val route = result.getOrNull()) {
                     is PhoneRoute.Target -> {
                         val target = route.app
-                        if (target !in apps.entries || apps.named(target.title).size > 1)
+                        if (target !in apps.entries || apps.named(target.title).size > 1) {
+                            talk.stop()
                             return@runOnUiThread choosePhoneTarget(request)
+                        }
                         if (route.launchOnly && catalog.matches(Planner.compact(request)).singleOrNull()==target)
                             present(review.invalidate(),Plan.Direct(target),"실행할 앱을 확인하세요.")
                         else offerPhone(target,request)
@@ -618,6 +667,7 @@ class MainActivity : Activity() {
                         }
                     }
                 }
+                finishTalkRequest()
             }
         }
     }
@@ -630,6 +680,13 @@ class MainActivity : Activity() {
         resetPreview()
         if (original.isEmpty()) return resetPreview("메시지를 입력하거나 +에서 명령 예시를 골라 주세요.")
         val app = conversation.app
+        conversation.newsSearch(original)?.let { search ->
+            sent(original)
+            talk.stop()
+            ui.answer("‘${search.removeSuffix(" 검색해 줘")}’를 검색할 앱을 골라 주세요. 실행 전 요청을 다시 확인할 수 있어요.")
+            choosePhoneTarget(search)
+            return
+        }
         conversation.basic(original,apps)?.let { response ->
             if (response.diagram != null) renderApps()
             sent(original)
@@ -639,8 +696,13 @@ class MainActivity : Activity() {
         val followUp = gemma && conversation.isChatFollowUp(original)
         val revisedSearch = conversation.changeSearch(original)
         val contextual = conversation.contextual(original)
+        val talking = talk.thinking
+        val chatOnly = talking && app == null && apps.mentioned(original).isEmpty() &&
+            !PhoneTools.sendRequested(original) && !AppCatalog.isOpenRequest(original) &&
+            !Regex("검색|찾아|실행|열어|눌러|보내|켜줘|꺼줘|시작|설정|예약|루틴").containsMatchIn(Planner.compact(original)) &&
+            Planner.example(original,apps) == null && CompanionPolicy.valid(original)
         if (!shortcut && gemma && android.os.Build.VERSION.SDK_INT >= 34 &&
-            PhoneTools.valid(original) && "루틴" !in original && !followUp && revisedSearch==null &&
+            PhoneTools.valid(original) && "루틴" !in original && !followUp && !chatOnly && revisedSearch==null &&
             contextual==null) {
             sent(original)
             return routePhone(original,spoken)
@@ -714,9 +776,10 @@ class MainActivity : Activity() {
         currentJob = job
         LocalModel.worker.execute {
             val outcome = runCatching {
-                val result=if (followUp) null else LocalModel.classify(model, cacheDir, input, gpu, job)
+                val result=if (followUp || chatOnly) null else LocalModel.classify(model, cacheDir, input, gpu, job)
                 val text=if(result?.plan==null && chatPrompt!=null)
-                    LocalModel.infer(model,cacheDir,chatPrompt,gpu,null,job,maxTokens=180).code else null
+                    LocalModel.infer(model,cacheDir,chatPrompt,gpu,null,job,maxTokens=180,
+                        visionReady=talking,appControl=talking).code else null
                 result to text
             }
             if (outcome.isFailure && !job.cancelled) runCatching { LocalModel.release() }
@@ -737,6 +800,7 @@ class MainActivity : Activity() {
                     resetPreview(if (gpu) "GPU 실행 실패. 설정에서 GPU를 끄고 다시 시도해 주세요."
                         else "모델을 실행할 수 없어요. 설정에서 ‘모델 미리 준비’를 확인하거나 규칙 모드로 전환하세요.")
                 })
+                finishTalkRequest()
             }
         }
     }
@@ -901,6 +965,7 @@ class MainActivity : Activity() {
     }
 
     private fun microphone() {
+        if (talk.active) return
         if (voice.active) { stopListening(); return }
         resetPreview()
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -932,6 +997,15 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, results)
+        if (requestCode == TALK_MIC) {
+            if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                ui.startTalk.postDelayed({
+                    if (available() && hasWindowFocus()) startTalk()
+                    else if (foreground) Toast.makeText(this, "음성 대화를 눌러 시작하세요.", Toast.LENGTH_SHORT).show()
+                },250)
+            } else resetPreview("마이크 없이도 글자로 입력할 수 있어요.")
+            return
+        }
         if (requestCode == LIVE_MIC) {
             ui.listen.isChecked = results.firstOrNull() == PackageManager.PERMISSION_GRANTED
             if (!ui.listen.isChecked) Toast.makeText(this, "작업 중 음성 개입은 꺼져 있어요.", Toast.LENGTH_SHORT).show()
@@ -1042,8 +1116,14 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus && ::talk.isInitialized) talk.stop()
+    }
+
     override fun onPause() {
         foreground = false
+        talk.stop()
         watchDialog?.dismiss()
         watchDialog=null
         currentJob?.cancel()
@@ -1056,6 +1136,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        talk.stop()
         voice.stop()
         ui.closeTools()
         conversation.clear()
@@ -1066,6 +1147,7 @@ class MainActivity : Activity() {
     @Deprecated("Handles settings inside this single activity")
     override fun onBackPressed() {
         when {
+            talk.active -> talk.stop("음성 대화를 마쳤어요.")
             voice.active -> stopListening()
             busy -> { resetPreview("진행 중인 결과를 무시합니다."); moveTaskToBack(true) }
             ui.options.visibility == View.VISIBLE -> options(false)
@@ -1081,6 +1163,7 @@ class MainActivity : Activity() {
         private const val LIVE_MIC = 3
         private const val PICK_WAVE = 4
         private const val PICK_IMAGE = 5
+        private const val TALK_MIC = 6
         private var handoff: Pair<Long, String?>? = null
         fun offer(words: String?): Long {
             val id = SystemClock.elapsedRealtimeNanos()

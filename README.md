@@ -2,7 +2,7 @@
   <img src="brand/Sanz-Icon-512.png" width="108" alt="SANZ">
 </p>
 
-<h1 align="center">SANZ 2.13 · 샌즈</h1>
+<h1 align="center">SANZ 2.14 · 샌즈</h1>
 
 <p align="center">
   An on-device Android assistant for Korean commands, screen guidance and image questions.
@@ -19,15 +19,19 @@ Ask **“타이머 버튼이 어디 있어?”** (“Where is the timer button?�
 
 The interface, commands and model responses are in **Korean**. The app runs on Android 12 or newer. Live screen guidance needs Android 14 or newer. The APK has no `INTERNET` permission.
 
-> **New in 2.13** · Gemma starts transcribing during a pause. If you continue speaking, SANZ discards the early transcript and checks the whole utterance. [Tests and limits](docs/TESTING.md)
+> **New in 2.14** · Tap **음성 대화** for a hands-free conversation. SANZ reads the answer aloud and listens again. Tap **끼어들기** to interrupt or **끝내기** to finish. [Tests and limits](docs/TESTING.md)
 
 ## Home and conversation
 
-![Selecting Clock from the home screen and asking about the Timer and Stopwatch tabs](docs/ux-renewal/unified/android.png)
+<p align="center">
+  <img src="docs/voice/home.png" width="30%" alt="Voice conversation below the blue orb">
+  <img src="docs/voice/listening.png" width="30%" alt="Listening for a request with the End button visible">
+  <img src="docs/voice/reply.png" width="30%" alt="A spoken reply and the Interrupt control">
+</p>
 
 Tap the orb to speak or type a message. Open **전체 보기** to pick an app and see suggested tasks. For example, select Clock, tap **타이머 버튼 위치** and follow up with **그럼 스톱워치는?** to see the two tabs in a sample layout. Use **화면 동행** to find a control on the actual screen.
 
-Use **+ → 명령 예시** for all 21 command examples and **+ → 내 루틴** for saved routines. In Gemma mode, open-ended questions can refer to the last two exchanges. Running a task requires separate approval. Read the [Korean guide](docs/USAGE.ko.md#새-홈과-대화) for the full conversation flow.
+Use **+ → 명령 예시** for all 21 command examples and **+ → 내 루틴** for saved routines. In Gemma mode, open-ended questions can refer to up to six recent exchanges. Try **오늘 뉴스 좀 알려줘** and then **경제 쪽으로** to choose an app for an economic news search. Running a task requires separate approval. Read the [Korean guide](docs/USAGE.ko.md#새-홈과-대화) for the full conversation flow.
 
 Use **한 줄로 요약해 줘** for a one-line summary or **더 쉽게 설명해 줘** for a simpler explanation. After asking about a Clock tab, say **그거 열어 줘** to review a request to open that tab.
 
@@ -49,7 +53,7 @@ Use **한 줄로 요약해 줘** for a one-line summary or **더 쉽게 설명�
 
 ## Try it in a minute
 
-1. Install [Sanz-2.13.0.apk](https://github.com/herogate92/Sanz/releases/download/v2.13.0/Sanz-2.13.0.apk) on an ARM64 or x86_64 device. See the [release notes](https://github.com/herogate92/Sanz/releases/tag/v2.13.0) for its SHA-256 or [build from source](#build-from-source).
+1. Install [Sanz-2.14.0.apk](https://github.com/herogate92/Sanz/releases/download/v2.14.0/Sanz-2.14.0.apk) on an ARM64 or x86_64 device. See the [release notes](https://github.com/herogate92/Sanz/releases/tag/v2.14.0) for its SHA-256 or [build from source](#build-from-source).
 2. Open **샌즈**. Under **+ → 명령 예시 → 추천** (Suggestions), choose **계산기에서 12 더하기 7 계산해 줘**. Inspect the proposed calculation. You can try this preview without a model, microphone or accessibility service.
 3. If **설정 보기** (View settings) appears, the task needs the screen helper. For supported steps choose **직접 따라하기** to do it yourself or **자동 실행** for automatic operation. **실행** opens a single destination.
 
@@ -64,6 +68,9 @@ Use **한 줄로 요약해 줘** for a one-line summary or **더 쉽게 설명�
 | Summarize, translate or ask about a saved picture | [Gemma 4 E2B](models/README.md) and one PNG, JPEG or WebP file |
 | Describe changes in a selected app, ask a follow-up question or locate a button | Android 14+, Gemma and the screen helper. Sessions last up to 90 seconds |
 | Dictate a Korean command | Microphone access and either Gemma or a compatible on-device Korean recognizer |
+| Hands-free conversation | Dictation and an installed offline Korean voice for read-aloud. If no voice is available, the answer appears as text. |
+
+Voice conversation ends on silence, on leaving the app, or after eight replies or three minutes. Spoken interruptions during playback require Gemma dictation and working device echo cancellation. The interrupt button is available during playback. Phone tasks end the voice loop for review, even with one-shot automatic launch enabled.
 
 ### Enable Gemma
 

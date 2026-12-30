@@ -162,6 +162,28 @@ class PhoneToolsTest {
         h.clear()
         assertTrue(h.fresh(window,PhoneCall.Tap(other)))
     }
+    @Test fun aClickableBannerOrReflowDoesNotPermitImmediateDoubleTap() {
+        val h=PhoneHistory()
+        val shifted=other.copy(top=97,bottom=214)
+        val next=window.copy(items=listOf(caption,shifted,other.copy(path="banner",label="새 소식")))
+        assertTrue(h.fresh(window,PhoneCall.Tap(other)))
+        assertTrue(h.tried(next,PhoneCall.Tap(shifted)))
+        assertFalse(h.fresh(next,PhoneCall.Tap(shifted)))
+        assertTrue(h.fresh(next.copy(items=next.items+caption.copy(selected=true)),PhoneCall.Tap(shifted)))
+        h.clear()
+        assertTrue(h.fresh(next,PhoneCall.Tap(shifted)))
+    }
+    @Test fun retryOnlyOnceOnTheOriginalForegroundBeforeAnyAction() {
+        val retry=LaunchRetry()
+        assertFalse(retry.offer("another","sanz",0))
+        assertFalse(retry.offer(null,"sanz",0))
+        assertFalse(retry.offer("sanz","sanz",1))
+        assertTrue(retry.offer("sanz","sanz",0))
+        assertFalse(retry.offer("sanz","sanz",0))
+        val arrived=LaunchRetry()
+        arrived.close()
+        assertFalse(arrived.offer("sanz","sanz",0))
+    }
     @Test fun directAndApprovedControlKeepDistinctReview() {
         val convo=Conversation()
         convo.select(unknown)

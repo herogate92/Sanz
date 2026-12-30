@@ -5,6 +5,7 @@ import android.content.Context
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -29,13 +30,13 @@ class VoiceCapture(
     @Volatile private var recorder: AudioRecord? = null
     private var done = false
 
-    fun start(duration: Long) {
+    fun start(duration: Long, overPlayback: Boolean = false) {
         val gpu = context.getSharedPreferences("options",Context.MODE_PRIVATE).getBoolean("gpu",false)
         val until = SystemClock.elapsedRealtime() + duration
         main.postDelayed({ runCatching { recorder?.stop() } }, duration)
         main.postDelayed({ finish(null,"음성 처리 시간이 끝났어요.") }, duration + 25_000)
         inputWorker.execute {
-            val wave = runCatching { record(until,gpu) }.getOrNull()
+            val wave = runCatching { record(until,gpu,overPlayback) }.getOrNull()
             if (wave == null || job.cancelled) {
                 discardPreview()
                 wave?.fill(0)
@@ -74,18 +75,26 @@ class VoiceCapture(
     }
 
     @SuppressLint("MissingPermission")
-    private fun record(until: Long, gpu: Boolean): ByteArray? {
+    private fun record(until: Long, gpu: Boolean, overPlayback: Boolean): ByteArray? {
         val rate = SpeechAudio.RATE
-        val gate = SpeechGate()
+        val gate = SpeechGate(overPlayback)
         val frame = ShortArray(rate / 50)
         val data = ShortArray(SpeechAudio.SAMPLES)
         val min = AudioRecord.getMinBufferSize(rate,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT)
         if (min < 0 || job.cancelled) return null
-        val input = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,rate,AudioFormat.CHANNEL_IN_MONO,
+        val source = if (overPlayback) MediaRecorder.AudioSource.VOICE_COMMUNICATION
+            else MediaRecorder.AudioSource.VOICE_RECOGNITION
+        val input = AudioRecord(source,rate,AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT,maxOf(min * 2,6400))
         recorder = input
+        var echo: AcousticEchoCanceler? = null
         try {
             check(!job.cancelled && input.state == AudioRecord.STATE_INITIALIZED)
+            if (overPlayback) {
+                echo = AcousticEchoCanceler.create(input.audioSessionId) ?: return null
+                echo.enabled = true
+                if (!echo.enabled || job.cancelled) return null
+            }
             input.startRecording()
             var size = 0
             var previews = 0
@@ -130,6 +139,7 @@ class VoiceCapture(
         } finally {
             recorder = null
             runCatching { input.stop() }
+            runCatching { echo?.release() }
             input.release()
             data.fill(0)
             frame.fill(0)

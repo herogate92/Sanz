@@ -13,6 +13,7 @@ import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.os.Build
 import android.os.PowerManager
+import android.os.SystemClock
 import android.view.View
 import kotlin.math.PI
 import kotlin.math.abs
@@ -70,7 +71,7 @@ internal class OrbView(context: Context, private val motion: OrbMotion, private 
 
     override fun onDraw(canvas: Canvas) {
         val running = visible && hasWindowFocus() && ValueAnimator.areAnimatorsEnabled() &&
-            (!small || motion.mode != OrbMotion.Mode.IDLE || motion.thinking + motion.listening > .01f)
+            (!small || motion.mode != OrbMotion.Mode.IDLE || motion.thinking + motion.listening + motion.speaking > .01f)
         val now = drawingTime
         if (running && last != 0L) motion.advance((now - last) * .001f)
         last = if (running) now else 0L
@@ -88,7 +89,8 @@ internal class OrbView(context: Context, private val motion: OrbMotion, private 
                 frameDelay = OrbMotion.frameDelayMs(motion.mode, display?.refreshRate ?: 60f, constrained)
                 nextPowerCheck = now + 2000L
             }
-            postOnAnimationDelayed(next, frameDelay)
+            // Account for drawing time instead of adding it to each frame period.
+            postOnAnimationDelayed(next, (frameDelay - (SystemClock.uptimeMillis()-now)).coerceAtLeast(0L))
         }
     }
 }
@@ -185,8 +187,8 @@ private class OrbArt(private val small: Boolean) {
 
     // Tessellate both cubic curves together. Compressing the folds concentrates their light.
     private class RibbonMesh(small: Boolean) {
-        private val steps = if (small) 12 else 36
-        private val rows = if (small) 8 else 16
+        private val steps = if (small) 10 else 28
+        private val rows = if (small) 6 else 12
         private val columns = 2 * steps + 1
         private val grid = Grid(columns, rows + 3)
         private val density = FloatArray(rows + 1) {
@@ -269,6 +271,32 @@ private class OrbArt(private val small: Boolean) {
         }
     }
 
+    // The 570 lights rotate at only seven different rates. Precompute their
+    // directions and radial phases, then rotate each group once per frame.
+    private val directions = FloatArray(stars.size) { i ->
+        if (i%2==0) cos(seeds[i]) else sin(seeds[i-1])
+    }
+    private val waves = FloatArray(stars.size) { i ->
+        val j = i - i%2
+        val a = 3f*seeds[j]+seeds[j+1]
+        if (i%2==0) cos(a) else sin(a)
+    }
+    private fun particles(t: Float) {
+        for (group in 0..6) {
+            val a = t*(.095f + .032f*group)
+            val x = cos(a)
+            val y = sin(a)
+            val u = cos(3f*a-t)
+            val v = sin(3f*a-t)
+            // The first even index whose remainder modulo seven is group.
+            for (i in (if(group%2==0) group else group+7) until stars.size step 14) {
+                val r = 97f + seeds[i+1] + 7f*(waves[i+1]*u + waves[i]*v)
+                stars[i] = (directions[i]*x-directions[i+1]*y)*r
+                stars[i+1] = (directions[i]*y+directions[i+1]*x)*r
+            }
+        }
+    }
+
     private val steps = if (small) 60 else 144
     private val inset = floatArrayOf(-.95f, 0f, .55f, 1.55f, 3.4f, 7f, 13f, 17f)
     private val rim = Grid(steps + 1, inset.size).apply {
@@ -308,9 +336,10 @@ private class OrbArt(private val small: Boolean) {
     fun draw(c: Canvas, motion: OrbMotion) {
         val t = motion.phase.toFloat()
         val voice = motion.level
-        val energy = voice + .35f * motion.listening + .55f * motion.thinking
+        val speech = motion.speaking
+        val energy = voice + .35f * motion.listening + .55f * motion.thinking + .5f * speech
         val pulse = sin(t*1.47f)
-        val zoom = 1f + .025f*pulse + .05f*motion.listening + .105f*voice
+        val zoom = 1f + .025f*pulse + .05f*motion.listening + .105f*voice + .03f*speech*sin(t*5f)
         c.translate(0f,3.4f*sin(.93f*t))
         c.scale(zoom,zoom)
         val x = cos(t*.78f)
@@ -349,18 +378,23 @@ private class OrbArt(private val small: Boolean) {
         val dy = sin(angle)*95f
         c.flare(pearl,dx,dy,33f,12f,angle*57.296f+90f,.5f+.5f*energy)
         c.flare(violet,-dx,-dy,35f,16f,angle*57.296f+90f,.5f)
+        if (speech > .01f) {
+            // Outward cyan pulses follow spoken words, even on the compact chat orb.
+            line.color = 0xFF80F6FF.toInt()
+            line.strokeWidth = if (small) 4.5f else 1.65f
+            for (i in 0..1) {
+                val p = (t*.86f + i*.5f) % 1f
+                line.alpha = ((1f-p)*speech*(105f+90f*voice)).toInt()
+                c.drawCircle(0f,0f,104f+32f*p,line)
+            }
+        }
         if (small) return
         line.strokeWidth = .64f
         path.rewind()
         for (i in 1..5) contour(t,energy,i*(2.65f+.86f*energy),path)
         line.color = 0x216296FF
         c.drawPath(path,line)
-        for (i in stars.indices step 2) {
-            val a = seeds[i] + t*(.095f + .032f*(i%7))
-            val r = 97f + seeds[i+1] + 7f*sin(3f*a-t+seeds[i+1])
-            stars[i] = cos(a)*r
-            stars[i+1] = sin(a)*r
-        }
+        particles(t)
         line.strokeWidth = .61f
         line.color = 0x555CA6FF
         c.drawPoints(stars,line)

@@ -234,13 +234,41 @@ internal object PhoneTools {
 /** Ignore rotating non-interactive banners when detecting loops, but preserve distinct scroll pages. */
 internal class PhoneHistory {
     private val seen = mutableSetOf<Triple<String,List<PhoneItem>,PhoneCall>>()
+    // A rotating, clickable banner or a reflow is not evidence that a tap failed.
+    // Retain the original exact loop check for navigation back to a previous page.
+    private var previousTap: Pair<PhoneScreen, PhoneItem>? = null
     private fun key(screen: PhoneScreen, call: PhoneCall): Triple<String,List<PhoneItem>,PhoneCall> {
         val content = if (call is PhoneCall.Scroll) screen.items else screen.items.filter { it.tap || it.edit || it.selected }
         return Triple(screen.pkg,content,call)
     }
-    fun fresh(screen: PhoneScreen, call: PhoneCall) = seen.add(key(screen,call))
-    fun tried(screen: PhoneScreen, call: PhoneCall) = key(screen,call) in seen
-    fun clear() = seen.clear()
+    fun fresh(screen: PhoneScreen, call: PhoneCall): Boolean {
+        if (tried(screen,call)) return false
+        previousTap = if (call is PhoneCall.Tap) screen to call.node else null
+        return seen.add(key(screen,call))
+    }
+    fun tried(screen: PhoneScreen, call: PhoneCall): Boolean {
+        if (key(screen,call) in seen) return true
+        val (page,old) = previousTap ?: return false
+        val next = (call as? PhoneCall.Tap)?.node ?: return false
+        return page.sameSelection(screen) && page.heading == screen.heading &&
+            old.path==next.path && old.resource==next.resource && old.label==next.label &&
+            old.description==next.description && old.selected==next.selected
+    }
+    fun clear() {
+        previousTap=null
+        seen.clear()
+    }
+}
+
+/** The retry control is only available before the very first task window has opened. */
+internal class LaunchRetry {
+    private var available = true
+    fun close() { available=false }
+    fun offer(front:String?, host:String, actions:Int):Boolean {
+        if (!available || actions!=0 || front!=host) return false
+        close()
+        return true
+    }
 }
 
 /** A draft belongs to this exact task, app, window and editor. It is never replayed. */

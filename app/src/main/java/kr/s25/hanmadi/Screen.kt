@@ -141,10 +141,12 @@ class Screen(private val host: Activity) {
     val compose=tool("루틴 만들기",R.drawable.ic_sanz_plus)
     val observe=heroButton("화면 동행",R.drawable.ic_sanz_scan)
     val read=heroButton("글 요약",R.drawable.ic_sanz_book)
+    val startTalk=heroButton("음성 대화",R.drawable.ic_sanz_mic)
     private fun heroButton(title:String,res:Int) = button(title,"#203052",white,14).apply {
         background=RippleDrawable(ColorStateList.valueOf(0x333978FF),box("#A8222F50",26,"#425778"),null)
-        icon(res)
-        setPadding(px(16),px(8),px(16),px(8))
+        if (!compact) icon(res,size=16)
+        compoundDrawablePadding=px(5)
+        setPadding(px(8),px(8),px(8),px(8))
     }
 
     val result=col(16).apply { background=box(white,22,"#D8E5FF"); visibility=View.GONE }
@@ -208,8 +210,9 @@ class Screen(private val host: Activity) {
     private val suggestion=button("","#00000000","#B9C8E7",14)
     private val quick=row().apply {
         gravity=Gravity.CENTER
-        put(observe,width=WRAP_CONTENT)
-        put(read,width=WRAP_CONTENT,gap=10)
+        put(startTalk,width=WRAP_CONTENT)
+        put(observe,width=WRAP_CONTENT,gap=6)
+        put(read,width=WRAP_CONTENT,gap=6)
     }
     private val shelf=col().apply { background=SanzSurface(host,SanzSurface.Kind.SHELF) }
     private val home=col().apply {
@@ -258,6 +261,21 @@ class Screen(private val host: Activity) {
         put(check,width=px(48))
         put(voice,width=px(48))
     }
+    private var talkPhase=VoiceTurns.Phase.OFF
+    private val talking get() = talkPhase!=VoiceTurns.Phase.OFF
+    private val talkLabel=label("",15,ink,true).apply {
+        accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE
+    }
+    val interruptTalk=button("끼어들기",pale,link,14)
+    val stopTalk=button("끝내기",blue,white,14)
+    private val talkBar=row().apply {
+        visibility=View.GONE
+        setPadding(px(16),px(7),px(7),px(7))
+        background=box(white,28,"#CCDFFF")
+        put(talkLabel,width=0,weight=1f)
+        put(interruptTalk,width=WRAP_CONTENT,gap=6)
+        put(stopTalk,width=WRAP_CONTENT,gap=6)
+    }
     private val homeFooter=SanzSurface(host,SanzSurface.Kind.SHELF)
     private val chatFooter=SanzSurface(host,SanzSurface.Kind.CHAT)
     private val footer=col().apply {
@@ -265,6 +283,7 @@ class Screen(private val host: Activity) {
         clipChildren=false
         setPadding(px(15),px(12),px(15),px(13))
         put(inputBar)
+        put(talkBar)
     }
     private val root=col().apply {
         background=SanzSurface(host,SanzSurface.Kind.NIGHT,false)
@@ -461,6 +480,9 @@ class Screen(private val host: Activity) {
         resume.setOnClickListener { closeTools(); onResume() }
         dictate.setOnClickListener { closeTools(); voice.performClick() }
         toolList.put(resume)
+        toolList.put(tool("음성 대화",R.drawable.ic_sanz_mic).apply {
+            setOnClickListener { closeTools(); startTalk.postDelayed({ startTalk.performClick() },180) }
+        },6)
         toolList.put(tool("화면 동행",R.drawable.ic_sanz_scan).apply {
             setOnClickListener { closeTools(); observe.performClick() }
         })
@@ -658,11 +680,15 @@ class Screen(private val host: Activity) {
 
     private fun updatePrompt() {
         headline.text = when {
+            talkPhase==VoiceTurns.Phase.LISTENING -> "편하게 말씀하세요"
+            talkPhase==VoiceTurns.Phase.TRANSCRIBING -> "받아쓰고 있어요"
+            talkPhase==VoiceTurns.Phase.THINKING -> "생각 중이에요"
             listening && motion.mode == OrbMotion.Mode.THINKING -> "받아쓰고 있어요"
             listening -> "듣고 있어요"
             else -> selected?.let { "${it.title}에서 뭘 해 볼까요?" } ?: "무엇을 도와드릴까요?"
         }
         suggestion.text = when {
+            talking -> "답변 후 다시 들어요  ·  “그만”으로 종료"
             listening -> "구체를 누르면 중단해요"
             hasHistory && selected == null -> "이전 대화 이어가기  ↗"
             else -> "“$currentExample” ↗"
@@ -677,11 +703,11 @@ class Screen(private val host: Activity) {
     private fun updateKeyboard(ime:Boolean) {
         keyboard=ime
         shelf.visibility=if(ime) View.GONE else View.VISIBLE
-        quick.visibility=if(ime || selected!=null) View.GONE else View.VISIBLE
+        quick.visibility=if(ime || selected!=null || talking) View.GONE else View.VISIBLE
         suggestion.visibility=if(ime) View.GONE else View.VISIBLE
         val compactHeight=host.resources.configuration.screenHeightDp<520
         chrome.visibility=if(ime && compactHeight) View.GONE else View.VISIBLE
-        follow.visibility=if(ime || follow.childCount==0) View.GONE else View.VISIBLE
+        follow.visibility=if(ime || talking || follow.childCount==0) View.GONE else View.VISIBLE
         contextBar.visibility=if(ime && compactHeight) View.GONE else View.VISIBLE
         if(ime && chatting) revealPreview()
         if(ime) homeScroll.scrollTo(0,0)
@@ -844,7 +870,7 @@ class Screen(private val host: Activity) {
             },width=if(compact || name.length>12) 0 else WRAP_CONTENT,
                 weight=if(compact || name.length>12) 1f else 0f,gap=5)
         }
-        follow.visibility=if(labels.isEmpty() || keyboard) View.GONE else View.VISIBLE
+        follow.visibility=if(labels.isEmpty() || keyboard || talking) View.GONE else View.VISIBLE
     }
     fun clearHistory() {
         transcript.removeAllViews()
@@ -891,6 +917,25 @@ class Screen(private val host: Activity) {
         }
     }
     fun voiceLevel(value: Float) = motion.sample(value)
+    fun voiceWord() = motion.word()
+
+    internal fun talkState(phase: VoiceTurns.Phase, textOnly: Boolean = false) {
+        talkPhase=phase
+        talkLabel.text=when (phase) {
+            VoiceTurns.Phase.LISTENING -> "듣고 있어요"
+            VoiceTurns.Phase.TRANSCRIBING -> "받아쓰고 있어요"
+            VoiceTurns.Phase.THINKING -> "생각 중이에요"
+            VoiceTurns.Phase.SPEAKING -> "답변을 읽고 있어요"
+            VoiceTurns.Phase.WAITING -> if (textOnly) "한국어 음성을 쓸 수 없어 글로 답했어요" else "다시 들을게요"
+            VoiceTurns.Phase.OFF -> ""
+        }
+        inputBar.visibility=if(talking) View.GONE else View.VISIBLE
+        quick.visibility=if(talking || keyboard || selected!=null) View.GONE else View.VISIBLE
+        talkBar.visibility=if(talking) View.VISIBLE else View.GONE
+        interruptTalk.visibility=if(phase==VoiceTurns.Phase.SPEAKING) View.VISIBLE else View.GONE
+        follow.visibility=if(talking || keyboard || follow.childCount==0) View.GONE else View.VISIBLE
+        lock(false)
+    }
 
     fun transcribing() {
         if (!listening) return
@@ -900,10 +945,12 @@ class Screen(private val host: Activity) {
     }
 
     fun lock(value:Boolean,listening:Boolean=false) {
-        locked=value
+        locked=value || talking
         this.listening=listening
         motion.mode = when {
-            listening -> OrbMotion.Mode.LISTENING
+            listening || talkPhase==VoiceTurns.Phase.LISTENING -> OrbMotion.Mode.LISTENING
+            talkPhase==VoiceTurns.Phase.SPEAKING -> OrbMotion.Mode.SPEAKING
+            talking -> OrbMotion.Mode.THINKING
             value -> OrbMotion.Mode.THINKING
             else -> OrbMotion.Mode.IDLE
         }
@@ -916,7 +963,8 @@ class Screen(private val host: Activity) {
                 for(n in 0 until view.childCount) walk(view.getChildAt(n))
             }
             if(view.isClickable || view is EditText) {
-                view.isEnabled=!value || (listening && (view===voice || view===bigOrb))
+                view.isEnabled=!locked || (listening && (view===voice || view===bigOrb)) ||
+                    (talking && (view===stopTalk || view===interruptTalk))
             }
         }
         walk(root)
