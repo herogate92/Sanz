@@ -35,6 +35,50 @@ class ConversationTest {
         assertNull(chat.contextual("열어 줘"))
         assertNull(chat.contextual("스톱워치 열어 줘"))
     }
+    @Test fun firstQuestionRetainsTabAcrossAppSelectionAndResume() {
+        val chat=Conversation()
+        chat.select(tube)
+        val first=chat.basic("타이머가 어디 있어?",catalog)!!
+        chat.remember("타이머가 어디 있어?",first.text,keepTopic=true)
+        assertEquals(clock,chat.app)
+        assertEquals("시계에서 타이머 열어 줘",chat.contextual("그러면 그거 열어 줘"))
+        val saved=chat.target()
+        chat.select(null)
+        chat.resume(saved,catalog)
+        assertEquals(Planner.example(Planner.samples[2]),Planner.example(chat.contextual("그 탭을 열어 주세요")!!))
+        assertNull(chat.contextual("그거 열어 줘 그리고 시작해"))
+        assertNull(chat.contextual("그거 열지 마"))
+        chat.remember("안녕","안녕하세요")
+        assertNull(chat.contextual("그거 열어 줘"))
+        chat.select(null)
+        chat.offered(Planner.example(Planner.samples[8])!!,catalog)
+        assertEquals("시계에서 스톱워치 열어 줘",chat.contextual("열어 줘"))
+    }
+    @Test fun chatFollowUpsRequireTextAndCannotIncludeAnAction() {
+        val chat=Conversation()
+        assertFalse(chat.isChatFollowUp("한 줄로 요약해 줘"))
+        chat.remember("산책하고 싶어","가까운 공원을 걸어 보세요.")
+        for (q in listOf("한 줄로 요약해 줘","더 쉽게 설명해 줘","그럼 다른 예시도 들어 줄래?","방금 답변을 짧게 정리해 줘"))
+            assertTrue(q,chat.isChatFollowUp(q))
+        for (q in listOf("메일을 한 줄로 요약해 줘","더 자세히 설명해 줘 그리고 보내","화면을 보여 줘","예시도 삭제해"))
+            assertFalse(q,chat.isChatFollowUp(q))
+        chat.offered(Plan.Direct(tube),catalog)
+        assertFalse(chat.isChatFollowUp("더 자세히 설명해 줘"))
+    }
+    @Test fun phoneSearchCanChangeQueryOnlyForTheSameUnambiguousTarget() {
+        val chat=Conversation()
+        val phone=Plan.Phone(PhoneTask(tube,"유튜브에서 고양이 검색해 줘"),ControlSetup.READY)
+        chat.offered(phone,catalog)
+        assertEquals("강아지",chat.changeSearch("그럼 강아지로 바꿔 줘")?.query)
+        assertEquals(tube,chat.changeSearch("이번에는 바다로 바꿔 줘")?.app)
+        assertNull(chat.changeSearch("계좌번호로 바꿔 줘"))
+        chat.offered(phone.copy(task=phone.task.copy(app=notes)),catalog)
+        assertNull(chat.changeSearch("바다로 바꿔 줘"))
+        chat.offered(phone,AppCatalog(listOf(tube,tube.copy(activity="AlsoTube"))))
+        assertNull(chat.changeSearch("바다로 바꿔 줘"))
+        chat.offered(phone.copy(task=phone.task.copy(request="유튜브에서 고양이 검색하고 첫 영상 열어 줘")),catalog)
+        assertNull(chat.changeSearch("바다로 바꿔 줘"))
+    }
     @Test fun suggestionsNeverInterceptExistingExamples() {
         val chat=Conversation()
         for (input in Planner.samples) {

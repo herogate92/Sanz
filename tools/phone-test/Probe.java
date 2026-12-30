@@ -73,6 +73,34 @@ public class Probe extends Instrumentation {
         if(!await("@",8).performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,b))throw new IllegalStateException("type");
         sleep(300);
     }
+    void ask(String text) {
+        type(text);
+        tap(await("명령 확인",4));
+        note(text);
+    }
+    void dialogue(String op) {
+        if (op.equals("timer")) {
+            ask("타이머가 어디 있어?");
+            await("그럼 스톱워치는?",5);
+            ask("그럼 그거 열어 줘");
+            await("시계 · 타이머",6);
+            await("내 루틴에 저장됨",6);
+        } else if (op.equals("query")) {
+            ask("유튜브에서 고양이 검색해 줘");
+            await("조작 시작",65);
+            ask("이번에는 강아지로 바꿔 줘");
+            await("YouTube 검색",8);
+            if (!current(false).contains("‘강아지’")) throw new IllegalStateException("missing replacement");
+        } else {
+            ask("잠깐 수다 떨자");
+            tap(await("산책하고 싶어",5));
+            ask("한 줄로 요약해 줘");
+            await("더 쉽게 설명해 줘",75);
+        }
+        if (!current(true).trim().isEmpty()) throw new IllegalStateException("unexpected phone session");
+        note(current(false));
+        note("PASS "+op);
+    }
     void runTest() {
         String op=options.getString("case","chat");
         boolean chat=op.equals("chat")||op.equals("cancel");
@@ -90,9 +118,11 @@ public class Probe extends Instrumentation {
         getContext().startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
             .setClassName(SANZ,SANZ+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         sleep(1100);
-        type(goal);
-        tap(await("명령 확인",4));
-        note(goal);
+        if (op.equals("timer") || op.equals("query") || op.equals("dialogue")) {
+            dialogue(op);
+            return;
+        }
+        ask(goal);
         AccessibilityNodeInfo start=await("조작 시작",65);
         String proposal=current(false);
         note(proposal);
@@ -100,9 +130,12 @@ public class Probe extends Instrumentation {
         tap(start);
         String old="";
         boolean typed=false, approved=false, changed=false;
-        for(int j=0;j<400;j++){
+        long launch=SystemClock.elapsedRealtime();
+        while(SystemClock.elapsedRealtime()-launch<180000){
             String now=current(true), actual=current(false);
-            if(!target.equals(u.getRootInActiveWindow()==null?null:u.getRootInActiveWindow().getPackageName()) && j>5)
+            AccessibilityNodeInfo active=u.getRootInActiveWindow();
+            long elapsed=SystemClock.elapsedRealtime()-launch;
+            if(!target.equals(active==null?null:active.getPackageName()) && elapsed>2500)
                 throw new IllegalStateException("lost app");
             String state = now.replaceAll(" · [0-9]+초","");
             if (!state.equals(old)) {
@@ -112,6 +145,7 @@ public class Probe extends Instrumentation {
             if (actual.contains("로컬 기록") && !approved) throw new IllegalStateException("premature send");
             if (steer && !changed && now.contains("다음 동작 판단 중")) {
                 pressOverlay("새 지시");
+                note("steering before the first action");
                 await("계속하기",5);
                 type("나와의 채팅 열어 줘");
                 tap(await("계속하기",4));
@@ -144,8 +178,8 @@ public class Probe extends Instrumentation {
                 note("PASS "+op);
                 return;
             }
-            if (now.trim().isEmpty() && j>8)throw new IllegalStateException("ended "+actual);
-            sleep(450);
+            if (now.trim().isEmpty() && elapsed>3800)throw new IllegalStateException("ended "+actual);
+            sleep(steer && !changed ? 35 : 450);
         }
         throw new IllegalStateException("timeout");
     }

@@ -2,7 +2,7 @@
   <img src="brand/Sanz-Icon-512.png" width="108" alt="SANZ">
 </p>
 
-<h1 align="center">SANZ 2.12 · 샌즈</h1>
+<h1 align="center">SANZ 2.13 · 샌즈</h1>
 
 <p align="center">
   An on-device Android assistant for Korean commands, screen guidance and image questions.
@@ -15,11 +15,11 @@
   <a href="LICENSE">Apache 2.0</a>
 </p>
 
-Ask **“타이머 버튼이 어디 있어?”** (“Where is the timer button?”) while using Clock. SANZ can outline the matching control in yellow. You decide when to tap it. For a repeatable task, assemble a short routine and review the steps before running it.
+Ask **“타이머 버튼이 어디 있어?”** (“Where is the timer button?”) on the home screen to see a sample Clock layout. In a walkthrough, SANZ highlights the next control on your device. You decide when to tap it. For a repeatable task, assemble a short routine and review the steps before running it.
 
 The interface, commands and model responses are in **Korean**. The app runs on Android 12 or newer. Live screen guidance needs Android 14 or newer. The APK has no `INTERNET` permission.
 
-> **New in 2.12** · Ask Gemma to work across installed apps. [Phone agent guide in Korean](docs/PHONE-AGENT.ko.md) · [Tests and limits](docs/TESTING.md)
+> **New in 2.13** · Gemma starts transcribing during a pause. If you continue speaking, SANZ discards the early transcript and checks the whole utterance. [Tests and limits](docs/TESTING.md)
 
 ## Home and conversation
 
@@ -29,31 +29,15 @@ Tap the orb to speak or type a message. Open **전체 보기** to pick an app an
 
 Use **+ → 명령 예시** for all 21 command examples and **+ → 내 루틴** for saved routines. In Gemma mode, open-ended questions can refer to the last two exchanges. Running a task requires separate approval. Read the [Korean guide](docs/USAGE.ko.md#새-홈과-대화) for the full conversation flow.
 
+Use **한 줄로 요약해 줘** for a one-line summary or **더 쉽게 설명해 줘** for a simpler explanation. After asking about a Clock tab, say **그거 열어 줘** to review a request to open that tab.
+
 ## App control and reading
 
-Open a news article in SAVE or Feeder at the top, or an EPUB in Readest on the first page. Return to SANZ and request **SAVE에서 현재 기사 전체 요약해 줘**, **Feeder에서 현재 글 전체 요약해 줘** or **Readest에서 현재 책 전체 요약해 줘**. Check the chosen app and approve the request. SANZ can advance through the article or turn verified pages for up to ten minutes. Gemma writes a single Korean paragraph on the device.
+- **Phone tasks** show the proposed app and goal. After starting, use the toolbar to change the task or stop. Text entry and sending require separate confirmation. [Phone agent guide in Korean](docs/PHONE-AGENT.ko.md)
+- **Search** for a topic, then try **이번에는 강아지로 바꿔 줘** to review a new search for puppies in the same app. The target app may record a search when it runs.
+- **글 요약** can summarize a visible page or read a supported article or book from the beginning. Review excerpts from the source and check for the **부분 요약** label if some text could not be read. [Supported readers and limits](docs/USAGE.ko.md#기존-읽기와-검색-기능)
 
-SANZ can work beside a moving video preview or banner. When there is a single matching search control, tab or requested title, it rechecks that control’s position and appearance before acting. For reading, it checks the article title and visible text regions. It discards an earlier decision if the target moves or the text changes.
-
-Use **전체 보기** to find installed apps. Under **+ → 폰 조작 · 앱 직접 선택**, pick one and describe your goal. Gemma proposes one action at a time using the app window and recent results.
-
-The phone agent can misidentify a search result or summarize a partial view. The matching rules and full-document limits below describe the separate guided reader.
-
-Ask “등대 검색하고 등대 이야기 열고 **전체 요약해 줘**” once to search for 등대, open 등대 이야기 and read to the end. After checking the title, SANZ can scroll down inside that article for up to ten minutes. You can pause or stop it from the toolbar. It stops on repeated content or a change of article. If content keeps loading or some text could not be read, the card labels any result **부분 요약** (partial summary).
-
-The card shows the summary first. Return to SANZ within two minutes and tap **화면별 발췌 …개 보기** to compare it with selected passages from each screen. For long documents Gemma uses selections from the beginning, middle and end, plus context that fits. Summaries can omit details or misstate the source. If generation fails or the output fails basic checks, the card shows original excerpts.
-
-Ending the request with **요약해 줘** keeps the summary to one visible screen. SANZ withholds the summary if it cannot verify the same title and text after inference.
-
-SANZ uses the title, subtitle and publisher fields that an app exposes through Android accessibility. A subtitle match alone cannot select a row when the fields are distinguishable. SANZ checks the window again before each action.
-
-Ask for a task such as “유튜브에서 고양이 검색해 줘” (search YouTube for cats). Review the app and goal and tap **조작 시작**. Search terms may be logged by the target app. Use **새 지시** to change course or **중지** to stop.
-
-You can also select an app under **전체 보기**, tap **열기** and then **Gemma로 이 앱 조작** and enter your goal. The home screen and preview show the next setup step. Review the task again after changing settings. During operation, the top bar shows how long Gemma has been evaluating the current screen.
-
-In 2.1.2, SANZ waits up to ten seconds for the first screen to settle if controls disappear during launch. When a single navigation button matches the requested destination, Gemma checks its on-screen label alongside its Korean name. See [test results](docs/TESTING.md) for the apps and devices tested.
-
-## New in 2.0
+## Walkthroughs and routines
 
 | Follow the next key | Confirm before moving on | Find the Stopwatch tab |
 |:---:|:---:|:---:|
@@ -65,7 +49,7 @@ In 2.1.2, SANZ waits up to ten seconds for the first screen to settle if control
 
 ## Try it in a minute
 
-1. Install [Sanz-2.12.0.apk](https://github.com/herogate92/Sanz/releases/download/v2.12.0/Sanz-2.12.0.apk) on an ARM64 or x86_64 device. See the [release notes](https://github.com/herogate92/Sanz/releases/tag/v2.12.0) for its SHA-256 or [build from source](#build-from-source).
+1. Install [Sanz-2.13.0.apk](https://github.com/herogate92/Sanz/releases/download/v2.13.0/Sanz-2.13.0.apk) on an ARM64 or x86_64 device. See the [release notes](https://github.com/herogate92/Sanz/releases/tag/v2.13.0) for its SHA-256 or [build from source](#build-from-source).
 2. Open **샌즈**. Under **+ → 명령 예시 → 추천** (Suggestions), choose **계산기에서 12 더하기 7 계산해 줘**. Inspect the proposed calculation. You can try this preview without a model, microphone or accessibility service.
 3. If **설정 보기** (View settings) appears, the task needs the screen helper. For supported steps choose **직접 따라하기** to do it yourself or **자동 실행** for automatic operation. **실행** opens a single destination.
 

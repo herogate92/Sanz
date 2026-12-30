@@ -20,6 +20,13 @@ object LocalModel {
     val worker = Executors.newSingleThreadExecutor()
     private var engine: Engine? = null
     private var active = ""
+    private var loaded: RuntimeKey? = null
+    // A model prepared for microphone input and screenshots can also handle text
+    // or screenshots alone. Never reuse it for a different file, backend or thread count.
+    internal data class RuntimeKey(val path:String, val gpu:Boolean, val parallel:Boolean, val vision:Boolean, val audio:Boolean) {
+        fun supports(next:RuntimeKey) = path==next.path && gpu==next.gpu && parallel==next.parallel &&
+            (!next.vision || vision) && (!next.audio || audio)
+    }
     class Job {
         @Volatile var cancelled = false
             private set
@@ -72,7 +79,8 @@ object LocalModel {
         val parallel = appControl && vision && !useGpu && Runtime.getRuntime().availableProcessors() >= 6
         val kind = (if (useGpu) "GPU" else if (parallel) "CPU 4" else "CPU") +
             (if (vision) " + 이미지" else "") + (if (audio) " + 음성" else "")
-        engine?.let { if (kind == active) return it }
+        val key=RuntimeKey(file.absolutePath,useGpu,parallel,vision,audio)
+        engine?.let { if (loaded==key || appControl && loaded?.supports(key)==true) return it }
         release()
         Engine.setNativeMinLogSeverity(com.google.ai.edge.litertlm.LogSeverity.WARNING)
         val instance = Engine(EngineConfig(
@@ -91,6 +99,7 @@ object LocalModel {
             throw failure
         }
         engine = instance
+        loaded = key
         active = kind
         return instance
     }
@@ -102,8 +111,8 @@ object LocalModel {
     }
 
     /** Overlap engine initialization with app launch. Only the inference job may read a screenshot. */
-    fun prepareControl(file: File, cache: File, gpu: Boolean) {
-        worker.execute { runCatching { open(file,cache,gpu,vision=true,appControl=true) } }
+    fun prepareControl(file: File, cache: File, gpu: Boolean, withAudio: Boolean = false) {
+        worker.execute { runCatching { open(file,cache,gpu,vision=true,audio=withAudio,appControl=true) } }
     }
 
     fun classify(file: File, cache: File, input: String, useGpu: Boolean, job: Job): Result {
@@ -117,7 +126,14 @@ object LocalModel {
         require(audio == null || image == null)
         check(!job.cancelled)
         val start = System.nanoTime()
-        val runtime = open(file, cache, useGpu, image != null || visionReady, audio != null || voiceReady, appControl)
+        val runtime = try {
+            open(file, cache, useGpu, image != null || visionReady, audio != null || voiceReady, appControl)
+        } catch (failure: Exception) {
+            // Some runtimes only support one encoder at a time. Retry initialization
+            // without the optional vision encoder before processing any audio.
+            if (job.cancelled || audio==null || !visionReady || !appControl) throw failure
+            open(file,cache,useGpu,vision=false,audio=true)
+        }
         check(!job.cancelled)
         val ready = System.nanoTime()
         val config = ConversationConfig(
@@ -150,6 +166,7 @@ object LocalModel {
     fun release() {
         val old = engine
         engine = null
+        loaded = null
         active = ""
         old?.close()
     }

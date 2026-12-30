@@ -63,8 +63,16 @@ object SpeechAudio {
 
 /** 20 ms mono frames. Require a short run of speech and finish on trailing silence. */
 class SpeechGate {
-    private var loud = 0
-    private var quiet = 0
+    private var voicedSamples = 0
+    private var silentSamples = 0
+    // Start work during the pause, but never publish a partial utterance.
+    internal val previewReady get() = started && silentSamples >= SpeechAudio.RATE * 360 / 1000
+    private val endSamples = SpeechAudio.RATE * 800 / 1000
+    internal val complete get() = started && silentSamples >= endSamples
+    internal fun canFinish(space: Int, millis: Long): Boolean {
+        val remaining = endSamples - silentSamples
+        return space >= remaining && millis * SpeechAudio.RATE >= remaining * 1000L
+    }
     var started = false
         private set
     var meanSquare = 0L
@@ -75,9 +83,9 @@ class SpeechGate {
         meanSquare = power / (end - start).coerceAtLeast(1)
         val voiced = power > 270L * 270L * (end - start)
         if (!started) {
-            loud = if (voiced) loud+1 else 0
-            if (loud >= 3) started = true
-        } else quiet = if (voiced) 0 else quiet + 1
-        return started && quiet >= 40
+            voicedSamples = if (voiced) voicedSamples + end - start else 0
+            if (voicedSamples >= SpeechAudio.RATE * 60 / 1000) started = true
+        } else silentSamples = if (voiced) 0 else silentSamples + end - start
+        return complete
     }
 }

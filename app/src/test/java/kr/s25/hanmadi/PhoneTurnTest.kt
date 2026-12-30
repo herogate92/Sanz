@@ -30,12 +30,43 @@ class PhoneTurnTest {
         assertNull(menu(y).choose("TAP 900"))
         assertNull(menu(y).choose("OPEN 허용하지 않은 앱"))
     }
+    @Test fun textOnlyPredictionRequiresAVisibleTargetAndAnExactMenuIndex() {
+        val x=item("작품 목록","gallery")
+        val y=item("미술관 위치","map",90)
+        val view=screen.copy(items=listOf(x,y))
+        val command=goal.copy(request="미술관 위치를 열어 줘")
+        val turn=menu(view,command)
+        assertTrue(turn.canQuickPlan)
+        assertEquals(PhoneCall.Tap(y),turn.quickChoice("2"))
+        for (s in listOf("1","[2]","2. tap","02","2\n1","OPEN 미술관","POINT 300 400","99","BACK","3"))
+            assertNull(s,turn.quickChoice(s))
+        assertFalse(menu(view,command,store=true).canQuickPlan)
+        assertFalse(menu(view,command,rejected=setOf(PhoneCall.Tap(y))).canQuickPlan)
+        assertFalse(menu(view,goal.copy(request="어디서 전시 중인지 찾아 줘")).canQuickPlan)
+        assertEquals(PhoneCall.Tap(y),menu(view.copy(items=listOf(y,x)),command).quickChoice("1"))
+    }
+
+    @Test fun quickBackDescribesOnlyAnUnverifiedConversationAndNeverOffersInput() {
+        val self=goal.copy(request="나에게 회의 끝났어 보내 줘")
+        val unknown=menu(screen,self)
+        assertTrue(unknown.quickPrompt().contains("Go back to the conversation list"))
+        assertEquals(PhoneCall.Back,unknown.quickChoice("1"))
+        assertFalse(unknown.quickPrompt().contains("Enter text"))
+        assertFalse(unknown.quickPrompt().contains(heading.label))
+        assertFalse(menu().quickPrompt().contains("Go back to the conversation list"))
+        val known=screen.copy(items=listOf(heading.copy(label="나와의 채팅"),editor,send))
+        val verified=menu(known,self)
+        assertFalse(verified.quickPrompt().contains("Go back to the conversation list"))
+        assertEquals(PhoneCall.Type(editor,""),verified.quickChoice("1"))
+    }
+
     @Test fun identicalScreenAndGoalBehaveTheSameInUnrelatedPackages() {
         val nodes=listOf(item("목차","cover"),item("뒷면","flip",70))
         val a=menu(screen.copy(items=nodes))
         for (pkg in listOf("x.y.x","org.unknown.unlisted","example.messagingapp")) {
             val b=menu(screen.copy(pkg=pkg,items=nodes),goal.copy(app=app.copy(pkg=pkg)))
             assertEquals(a.prompt(),b.prompt())
+            assertEquals(a.quickPrompt(),b.quickPrompt())
             for (n in 1..12) assertEquals(a.choose(n.toString()),b.choose(n.toString()))
         }
     }

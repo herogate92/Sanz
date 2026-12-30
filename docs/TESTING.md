@@ -1,6 +1,45 @@
-# SANZ 2.12.0 · Test coverage and limits
+# SANZ 2.13.0 · Test coverage and limits
 
 [English overview](../README.md) · [한국어 소개](../README.ko.md)
+
+## 2.13.0 · Build 33
+
+All 337 tests in 28 suites passed. Release lint reported zero errors and three existing warnings about SDK versions and storage checks. The APK passed signature, launcher, ABI, alignment and permission checks. Its SHA-256 on the build machine and the Android 16 emulator was `451c5c37888e7e2349da76becf9165cd0a1c0a9c70c8700cdf8058fce8966f45`. The signing certificate matches 2.12.0 and 2.12.0 Quick.
+
+### Release checks
+
+We installed 2.12.0 Quick on a dedicated emulator, imported Gemma 4 E2B and saved a timer routine. We used in-place updates for the comparison builds and the final signed APK. The original installation time and data directories stayed the same. The [emulator driver](../tools/phone-test) runs separately from the release.
+
+| Scenario | What we saw |
+| --- | --- |
+| Audio file | The signed app transcribed 안녕하세요 from a mono 16 kHz WAV in Downloads. Confirming the text returned the greeting. The imported Gemma model and Korean voice setting were still available. |
+| Shuffled menus | The driver asked for the location of a watercolor. The agent found the correct painting and answered 바람관 7층 from the visible text. |
+| Timer | After a question about the timer, “그럼 그거 열어 줘” opened the correct review with the saved routine marked as present. |
+| Conversation | Gemma summarized a conversation about walking in one line. The phone agent did not start. |
+| Change a search | Replaced 고양이 with 강아지 in a new YouTube review. The driver stopped before submitting the search. |
+| Files | Reached Images from Downloads in two taps via the drawer. The Images filter was left alone. Starting on Images took zero taps. |
+| Clock | The open Stopwatch tab was recognized without starting the stopwatch. |
+| Local chat | Entry and sending had separate approvals. Approval produced one local record. Cancellation produced none. No external message was sent. |
+| Feed | One launch failed before the fixture screen appeared. Two fresh runs with the same APK each opened the feed in one action. |
+| Change a task | A new instruction during planning replaced the feed request. Only the requested conversation was opened. |
+| Latest post | The selected post matched the heading after separating the time column. The two excerpts included the opening time and distance. They omitted the bicycle restriction. |
+
+No physical phone was used for this release. The update test used ADB. It does not predict the installation decision of Play Protect for a downloaded APK.
+
+### Korean speech and animation
+
+We compared the Quick and Fast capture paths in a separate debug runner on an Android 16 x86-64 emulator with Gemma 4 E2B on the CPU. We replayed 16 kHz mono PCM in 20 ms chunks at the recorder read boundary. After one warm-up, the run order was Quick, Fast, Fast, Quick. Each run used the same greeting and clock request, plus a copy of the clock request with 450 ms of extra silence between words.
+
+| Input | Quick, ms | Fast, ms |
+| --- | --- | --- |
+| 안녕하세요 | 1440, 1327 | 997, 850 |
+| 시계 앱에서 타이머를 열어 줘 | 1672, 1765 | 1418, 1059 |
+| Same request with a pause | 1998, 1726 | 1227, 1137 |
+| Median from last voiced frame to transcript | **1699** | **1098** |
+
+All 12 transcripts matched after ignoring spacing. Fast starts inference during silence and discards an interim result if speech resumes. The release also checks that there is room to finish the pause near the recording limit. These measurements cover two phrases, exclude command execution and do not establish live-microphone accuracy or latency on a phone.
+
+On the signed APK, three 6-second home screen samples recorded 180, 183 and 184 frames. Simulating a moderate thermal state reduced the count to 91 frames in 6 seconds. Android recorded zero frames in 4 seconds in the background. It flagged 155, 163 and 163 frames as late in the three idle samples. Drawing frequency does not establish smoothness on a phone. Battery consumption and device temperature were not measured.
 
 ## 2.12.0 · Build 32
 

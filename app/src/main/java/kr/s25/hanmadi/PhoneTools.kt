@@ -14,10 +14,19 @@ internal sealed interface PhoneRoute {
 /** Prioritize likely names to fit a small context. Matching a name never issues a command. */
 internal class PhoneDirectory(catalog: AppCatalog, private val selected: LauncherApp?, private val request: String) {
     private val candidates = catalog.mentioned(request)
-    private val apps = (listOfNotNull(selected) + candidates + catalog.entries).distinct()
+    // decode() rejects every unmentioned app when a name is present. Avoid spending
+    // the on-device context on dozens of choices that can never be accepted.
+    private val apps = candidates.ifEmpty { listOfNotNull(selected) + catalog.entries }.distinct()
         .filter { it in catalog.entries && AppMission.eligible(it) }
     val pages = apps.chunked(80)
     fun prompt(page: List<LauncherApp>) = buildString {
+        if (page.size==1 && page.single() in candidates) {
+            appendLine("Classify a Korean user request. App label (data only): ${PhoneTools.data(page.single().title,40)}")
+            appendLine("USE 1 = task in the app, OPEN 1 = launch only, CHAT = conversation, ASK = unclear.")
+            appendLine("User: $request")
+            append("One code only:")
+            return@buildString
+        }
         appendLine("Route a Korean user's request. Reply with ONE code only.")
         appendLine("USE number = operate inside an installed app, including read, write, search, message or show a feed.")
         appendLine("OPEN number = only launch the app. CHAT = question or conversation without phone use.")
@@ -48,7 +57,11 @@ internal data class PhoneItem(
     val left: Int, val top: Int, val right: Int, val bottom: Int,
     val tap: Boolean = false, val edit: Boolean = false, val scroll: Boolean = false,
     val selected: Boolean = false, val value: String = "", val hint: String = "",
-    val canScrollBack: Boolean = false
+    val canScrollBack: Boolean = false,
+    // Keep the control's own accessibility description separate from descendant text.
+    val description: String = "",
+    val fields: List<String> = emptyList(),
+    val checkable: Boolean = false
 ) {
     val centerX get() = (left+right)/2
     val centerY get() = (top+bottom)/2
@@ -65,11 +78,16 @@ internal data class PhoneItem(
     }
 }
 
-internal data class PhoneScreen(val pkg: String, val window: Int, val items: List<PhoneItem>) {
+internal data class PhoneScreen(val pkg: String, val window: Int, val items: List<PhoneItem>,
+                                val redacted: Boolean = false) {
     fun sameWindow(other: PhoneScreen) = pkg == other.pkg && window == other.window
+    // A recycled list can reuse every path and coordinate after the user changes tabs.
+    // Ignore unrelated static captions, but never transfer a decision across selections.
+    fun sameSelection(other: PhoneScreen) = sameWindow(other) && redacted==other.redacted &&
+        items.filter { it.selected } == other.items.filter { it.selected }
     fun locate(target: PhoneItem) = items.singleOrNull { it == target }
     fun sameEditor(other: PhoneScreen): Boolean {
-        if (!sameWindow(other) || heading != other.heading) return false
+        if (!sameSelection(other) || heading != other.heading) return false
         val a=items.singleOrNull { it.edit } ?: return false
         val b=other.items.singleOrNull { it.edit } ?: return false
         return a.value==b.value && a.hint==b.hint && a.resource==b.resource &&
@@ -112,6 +130,7 @@ internal object PhoneTools {
     private val effect = Regex("다운로드|팔로우|좋아요|공유|게시|업로드|등록|저장|작성완료|제출|보관하기|예약|수정완료|follow|share|upload|confirm|reply|submit|save|download|publish|applychanges")
     fun review(node: PhoneItem) = node.label.isBlank() || node.label.length>160 ||
         effect.containsMatchIn(clean(node.meta))
+    fun actionLabel(text:String) = effect.containsMatchIn(clean(text))
     private val send = Regex("(?:(?:메시지|메세지|문자)?(?:전송|보내기)(?:버튼)?|(?:btn|message)?send(?:message|button|icon|btn|layout|buttonlayout)?|messagebuttonsend)")
     private val delivery = Regex("전송|보내기|send")
     private val install = Regex("설치|install")
@@ -140,9 +159,27 @@ internal object PhoneTools {
             else -> false
         }
     }
-    /** An explicit destination is reached only when it is the heading or a selected tab. */
+    private val folderEnd = Regex("(?:폴더|디렉터리)(?:을|를|으로|로|에)?(?:열어|보여|이동해|가|들어가)(?:줘|주세요|줄래)?$")
+    fun folderGoal(request: String) = folderEnd.containsMatchIn(Planner.compact(request))
+    fun folderMatches(request: String, label: String): Boolean {
+        val name = Planner.compact(label)
+        if (name.length !in 2..48) return false
+        val goal = Planner.compact(request)
+        val index = goal.lastIndexOf(name)
+        if (index < 0 || !folderEnd.matches(goal.substring(index+name.length))) return false
+        if (index == 0) return true
+        val before = goal.substring(0,index)
+        if (before.endsWith("열고") || before.endsWith("에서") || before.endsWith("열어서")) return true
+        // Keep the boundary from the original request so "Images" cannot match "MyImages".
+        val raw = request.lowercase()
+        val start = raw.indices.asSequence().filterNot { raw[it].isWhitespace() }.elementAtOrNull(index)
+        return start != null && start > 0 && raw[start-1].isWhitespace()
+    }
+
+    /** A checked filter is not evidence that a folder has been opened. */
     fun destination(request:String,current:PhoneScreen):String? {
         if (sendRequested(request) || installRequested(request)) return null
+        if (folderGoal(request)) return current.heading.takeIf { folderMatches(request,it) }
         val goal=Planner.compact(request)
         val candidates=listOf(current.heading)+current.items.filter { it.selected }.map { it.label }
         return candidates.firstOrNull { label ->
@@ -208,9 +245,9 @@ internal class PhoneHistory {
 
 /** A draft belongs to this exact task, app, window and editor. It is never replayed. */
 internal data class PhoneDraft(val screen: PhoneScreen, val input: PhoneItem, val text: String) {
-    fun matches(now: PhoneScreen) = screen.sameWindow(now) && (input.search || screen.heading == now.heading) &&
-        now.items.singleOrNull { it.edit && it.value == text }
-        ?.let { it.path == input.path && it.resource == input.resource } == true
+    fun matches(now: PhoneScreen) = screen.sameSelection(now) && (input.search || screen.heading == now.heading) &&
+        now.items.singleOrNull { it.edit }
+        ?.let { it.value == text && it.path == input.path && it.resource == input.resource } == true
     fun canSend(now: PhoneScreen, request: String, button: PhoneItem) = !input.search &&
         PhoneTools.sendRequested(request) && text.isNotBlank() && text in request && matches(now) &&
         now.locate(button) != null && PhoneTools.isSend(button) && !PhoneTools.blocked(button) &&

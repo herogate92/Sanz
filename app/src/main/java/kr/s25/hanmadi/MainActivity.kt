@@ -152,7 +152,7 @@ class MainActivity : Activity() {
         ui.asked(text)
     }
     private fun reply(input:String, answer: ChatReply) {
-        conversation.remember(input,answer.text)
+        conversation.remember(input,answer.text,answer.diagram != null || conversation.isChatFollowUp(input))
         ui.answer(answer.text,answer.diagram)
         ui.followUp(answer.next)
         resumeTarget=conversation.target()
@@ -212,6 +212,7 @@ class MainActivity : Activity() {
         ui.gpu.setOnCheckedChangeListener { _, checked ->
             prefs.edit().putBoolean("gpu", checked).apply()
             refresh()
+            preparePhoneModel()
         }
         ui.vision.isChecked = android.os.Build.VERSION.SDK_INT >= 34 && prefs.getBoolean("vision", false)
         ui.vision.setOnCheckedChangeListener { _, enabled ->
@@ -285,6 +286,14 @@ class MainActivity : Activity() {
         ui.teach.setOnClickListener { teach() }
         refresh()
         resetPreview()
+        preparePhoneModel()
+    }
+
+    private fun preparePhoneModel() {
+        if (gemma && GuideService.available() && !busy) {
+            LocalModel.prepareControl(model,cacheDir,ui.gpu.isChecked,
+                withAudio=ui.modelVoice.isChecked && micAllowed())
+        }
     }
 
     private fun chooseApp(candidates: List<LauncherApp>? = null) {
@@ -621,18 +630,18 @@ class MainActivity : Activity() {
         resetPreview()
         if (original.isEmpty()) return resetPreview("메시지를 입력하거나 +에서 명령 예시를 골라 주세요.")
         val app = conversation.app
-        conversation.basic(original)?.let { response ->
-            if (response.diagram != null && app?.pkg !in Routes.clocks) {
-                conversation.select(apps.entries.firstOrNull { it.pkg in Routes.clocks })
-                renderApps()
-            }
+        conversation.basic(original,apps)?.let { response ->
+            if (response.diagram != null) renderApps()
             sent(original)
             reply(original,response)
             return
         }
+        val followUp = gemma && conversation.isChatFollowUp(original)
+        val revisedSearch = conversation.changeSearch(original)
+        val contextual = conversation.contextual(original)
         if (!shortcut && gemma && android.os.Build.VERSION.SDK_INT >= 34 &&
-            PhoneTools.valid(original) && "루틴" !in original && conversation.changeSearch(original)==null &&
-            conversation.contextual(original)==null) {
+            PhoneTools.valid(original) && "루틴" !in original && !followUp && revisedSearch==null &&
+            contextual==null) {
             sent(original)
             return routePhone(original,spoken)
         }
@@ -641,9 +650,9 @@ class MainActivity : Activity() {
             return
         }
         if (app!=null && Planner.compact(original) in listOf("열어줘","열어주세요","앱열어줘") &&
-            conversation.contextual(original)==null) return direct(app)
+            contextual==null) return direct(app)
         if (!alreadySent) sent(original)
-        val input = conversation.contextual(original) ?: original
+        val input = contextual ?: original
         if (input != original && input.length <= Planner.MAX_INPUT) submitted = input
         val known = Planner.example(input, apps)
         if (known == null) {
@@ -669,7 +678,7 @@ class MainActivity : Activity() {
             return
         }
         if (known == null) {
-            conversation.changeSearch(original)?.let { return reviewControl(it,false) }
+            revisedSearch?.let { return reviewControl(it,false) }
             if (app!=null && (ReadingPosition.request.matches(Planner.compact(input)) ||
                     Regex("검색해|검색하고|찾아줘|탭열어|아래로내려|위로올려").containsMatchIn(Planner.compact(input)))) {
                 AppMission.create(app,input)?.let { return reviewControl(it,false) }
@@ -705,8 +714,8 @@ class MainActivity : Activity() {
         currentJob = job
         LocalModel.worker.execute {
             val outcome = runCatching {
-                val result=LocalModel.classify(model, cacheDir, input, gpu, job)
-                val text=if(result.plan==null && chatPrompt!=null)
+                val result=if (followUp) null else LocalModel.classify(model, cacheDir, input, gpu, job)
+                val text=if(result?.plan==null && chatPrompt!=null)
                     LocalModel.infer(model,cacheDir,chatPrompt,gpu,null,job,maxTokens=180).code else null
                 result to text
             }
@@ -720,8 +729,10 @@ class MainActivity : Activity() {
                 outcome.fold({ (r,text) ->
                     if(text!=null) {
                         resetPreview()
-                        reply(original,ChatReply(conversation.response(text) ?: "답변을 확인하기 어려워요. 질문을 조금만 바꿔 주세요."))
-                    } else present(ticket, r.plan, "${r.backend}  ·  준비 ${r.loadMs} ms  ·  판단 ${r.generationMs} ms")
+                        val answer = conversation.response(text)
+                        if (answer == null) ui.answer("답변을 확인하기 어려워요. 질문을 조금만 바꿔 주세요.")
+                        else reply(original,ChatReply(answer,listOf("더 쉽게 설명해 줘","한 줄로 요약해 줘")))
+                    } else if (r != null) present(ticket, r.plan, "${r.backend}  ·  준비 ${r.loadMs} ms  ·  판단 ${r.generationMs} ms")
                 }, {
                     resetPreview(if (gpu) "GPU 실행 실패. 설정에서 GPU를 끄고 다시 시도해 주세요."
                         else "모델을 실행할 수 없어요. 설정에서 ‘모델 미리 준비’를 확인하거나 규칙 모드로 전환하세요.")
@@ -736,9 +747,7 @@ class MainActivity : Activity() {
             resetPreview(if (gemma) "지원하는 동작을 찾지 못했습니다. $details" else "지원하는 예시 문장과 도시 이름을 확인해 주세요.")
             return
         }
-        conversation.offered(plan)
-        if (plan.steps().singleOrNull() is Goal.Tab && conversation.app?.pkg !in Routes.clocks)
-            conversation.select(apps.entries.firstOrNull { it.pkg in Routes.clocks })
+        conversation.offered(plan,apps)
         resumeTarget=conversation.target()
         renderApps()
         val search=(plan as? Plan.Control)?.mission?.takeIf { it.searchOnly }
@@ -869,7 +878,8 @@ class MainActivity : Activity() {
         LocalModel.worker.execute {
             val output = runCatching {
                 val wave = input()
-                try { LocalModel.infer(model, cacheDir, SpeechAudio.PROMPT, gpu, null, job, wave, 64) }
+                try { LocalModel.infer(model, cacheDir, SpeechAudio.PROMPT, gpu, null, job, wave, 64,
+                    visionReady=true, appControl=true) }
                 finally { wave.fill(0) }
             }
             runOnUiThread {

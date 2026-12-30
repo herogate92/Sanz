@@ -48,24 +48,46 @@ internal class Conversation {
 
     private val clockQuestion = Regex("(?:시계(?:앱)?(?:에서|의)?)?(?:그럼|그러면)?(타이머|스톱워치|스탑워치)(?:버튼|탭)?(?:은|는|이|가)?(?:어디(?:에)?(?:있어|있나|있지|야)?|위치(?:를)?(?:알려줘|보여줘)?)?요?")
     private val replacement = Regex("""^(.{1,40}?)(?:으)?로\s*(?:바꿔|변경해|수정해)(?:\s*(?:줘|주세요))?[.!?]?$""")
+    private val topicPrefix = Regex("""^(?:그럼|그러면|이번엔|이번에는)\s+""")
+    private val elaborate = Regex("(?:그럼|그러면)?(?:그거|그걸|방금답변을?)?" +
+        "(?:(?:좀|조금)?더(?:자세히|쉽게)(?:설명해|말해|알려)?|" +
+        "(?:한줄로|한문장으로|짧게)(?:요약해|정리해|말해)|" +
+        "(?:다른)?예시(?:도|를)?(?:들어|보여|알려))(?:줘|주세요|줄래요?)?")
     fun select(target: LauncherApp?) {
         app = target
         search = null
         lastClock = null
     }
     fun clear() { select(null); turns.clear() }
-    fun offered(plan: Plan) {
+    private fun clockTopic(tab: TabName, catalog: AppCatalog) {
+        if (app?.pkg !in Routes.clocks) app = catalog.entries.firstOrNull { it.pkg in Routes.clocks }
+        search = null
+        lastClock = tab
+    }
+
+    fun offered(plan: Plan, catalog: AppCatalog = AppCatalog.EMPTY) {
+        turns.clear()
         val mission = (plan as? Plan.Control)?.mission
-        val picked = (plan as? Plan.Phone)?.task?.app ?: (plan as? Plan.Direct)?.target as? LauncherApp
+        val task = (plan as? Plan.Phone)?.task
+        val picked = task?.app ?: (plan as? Plan.Direct)?.target as? LauncherApp
         if (mission != null || picked != null) select(mission?.app ?: picked)
-        lastClock = (plan.steps().singleOrNull() as? Goal.Tab)?.tab
+        lastClock = null
+        (plan.steps().singleOrNull() as? Goal.Tab)?.let { clockTopic(it.tab,catalog) }
         search = mission?.app?.takeIf { mission.searchOnly }
+        // Reuse only the app of a single, unambiguous search. Never carry a
+        // phone action, a query or the user's approval over to the next turn.
+        if (task != null) {
+            val (targets, goal) = AppMission.split(task.request,catalog) ?: return
+            if (targets.singleOrNull() == task.app && AppMission.create(task.app,goal)?.searchOnly == true)
+                search = task.app
+        }
     }
 
     fun changeSearch(input: String): AppMission? {
         val target = search ?: return null
         if (target != app || !Planner.allowed(input)) return null
-        val text = replacement.matchEntire(input.trim())?.groupValues?.get(1)?.trim() ?: return null
+        val request = input.trim().replaceFirst(topicPrefix,"")
+        val text = replacement.matchEntire(request)?.groupValues?.get(1)?.trim() ?: return null
         val mission = AppMission.create(target,"‘$text’ 검색해 줘") ?: return null
         return mission.takeIf { it.searchOnly && it.query == text }
     }
@@ -73,8 +95,9 @@ internal class Conversation {
     fun contextual(input: String): String? {
         if (!Planner.allowed(input)) return null
         val s = Planner.compact(input)
-        if (s in listOf("열어줘","열어주세요","그거열어줘") && lastClock != null)
-            return "시계에서 ${lastClock!!.label} 열어 줘"
+        val tab = lastClock
+        if (tab != null && Regex("(?:그럼|그러면)?(?:그거|그걸|그탭|그탭을)?열어(?:줘|주세요|줄래요?)").matches(s))
+            return "시계에서 ${tab.label} 열어 줘"
         if ((app?.pkg in Routes.clocks || lastClock != null) &&
             Regex("(타이머|스톱워치|알람|세계시각)(?:탭)?(?:을|를)?(?:열어|보여)(?:줘|주세요)?").matches(s))
             return "시계에서 $input"
@@ -82,13 +105,12 @@ internal class Conversation {
         return null
     }
 
-    fun basic(input: String): ChatReply? {
+    fun basic(input: String, catalog: AppCatalog = AppCatalog.EMPTY): ChatReply? {
         val s = Planner.compact(input)
         val tabName = clockQuestion.matchEntire(s)?.groupValues?.get(1)
         if (tabName != null) {
             val timer = tabName == "타이머"
-            lastClock = if (timer) TabName.TIMER else TabName.WATCH
-            search = null
+            clockTopic(if (timer) TabName.TIMER else TabName.WATCH, catalog)
             return ChatReply(
                 if (timer) "시계 앱에서 모래시계 모양의 타이머 탭을 찾아보세요. 아래는 예시예요. 기기마다 위치가 달라요."
                 else "아래 예시에서는 타이머 바로 오른쪽이에요. 스톱워치를 열고 시작을 누르면 시간을 잴 수 있어요.",
@@ -107,7 +129,14 @@ internal class Conversation {
         }
     }
 
-    fun remember(q: String, answer: String) {
+    fun isChatFollowUp(input: String) = turns.isNotEmpty() && Planner.allowed(input) &&
+        CompanionPolicy.valid(input) && elaborate.matches(Planner.compact(input))
+
+    fun remember(q: String, answer: String, keepTopic: Boolean = false) {
+        if (!keepTopic) {
+            search = null
+            lastClock = null
+        }
         if (!CompanionPolicy.valid(q) || !CompanionPolicy.safeText(answer)) return
         if (turns.size == 2) turns.removeFirst()
         turns.addLast(Exchange(q,answer.take(300)))

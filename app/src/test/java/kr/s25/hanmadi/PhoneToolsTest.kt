@@ -25,7 +25,9 @@ class PhoneToolsTest {
         val id = page.indexOf(talk)+1
         assertEquals(PhoneRoute.Target(talk,false),d.decode(page,id.toString()))
         assertEquals(PhoneRoute.Target(talk,false),d.decode(page,"USE $id"))
-        assertEquals(PhoneRoute.Ask,d.decode(page,"USE 1"))
+        assertEquals(listOf(talk),page)
+        assertEquals(PhoneRoute.Ask,d.decode(listOf(unknown,talk),"USE 1"))
+        assertEquals(PhoneRoute.Ask,d.decode(page,"USE 2"))
         assertEquals(PhoneRoute.Chat,d.decode(page,"CHAT"))
         assertEquals(PhoneRoute.Ask,d.decode(page,"OPEN 1\nUSE $id"))
         assertEquals(PhoneRoute.Ask,d.decode(page,"OPEN com.kakao.talk"))
@@ -85,6 +87,17 @@ class PhoneToolsTest {
         assertNull(updated.locate(other.copy(label="다른 버튼")))
         assertNull(updated.locate(other.copy(path="8")))
     }
+    @Test fun reusedButtonsDoNotTransferDecisionsOrDraftsAcrossTabs() {
+        val tab=other.copy(selected=true)
+        val original=window.copy(items=listOf(caption,tab,edit,send))
+        val switched=original.copy(items=listOf(caption,tab.copy(label="다른 방"),edit,send))
+        assertTrue(original.sameSelection(original.copy(items=original.items+caption.copy(label="배너"))))
+        assertFalse(original.sameSelection(switched))
+        assertFalse(original.sameSelection(original.copy(redacted=true)))
+        assertFalse(original.sameEditor(switched))
+        assertFalse(draft.canSend(filled.copy(items=filled.items+tab),goal,send))
+        assertFalse(draft.canSend(filled.copy(items=filled.items+edit.copy(path="extra")),goal,send))
+    }
     @Test fun permissionsPaymentsAndSecretsDoNotBecomeNavigation() {
         for (word in listOf("결제","확인 후 구매","계좌이체","로그인","삭제","허용","동의","권한 설정","구독하기","카드 등록"))
             assertNull(word,call("TAP 2",window.copy(items=listOf(caption,other.copy(label=word)))))
@@ -115,6 +128,27 @@ class PhoneToolsTest {
         assertEquals(PhoneCall.Scroll("LEFT",list),call("SCROLL 1 LEFT",screen))
         assertNull(call("SCROLL 1 DIAGONAL",screen))
         assertNull(call("SCROLL 2 DOWN",screen))
+    }
+    @Test fun folderNavigationRejectsFilterChipsAndStopsAtTheHeading() {
+        val request="왼쪽 탐색 메뉴를 열고 Images 폴더로 이동해 줘"
+        val title=caption.copy(label="Downloads")
+        val chip=other.copy(label="Images",checkable=true)
+        val menu=other.copy(path="m",label="Show roots")
+        val row=other.copy(path="r",label="Images")
+        val first=window.copy(items=listOf(title,chip,menu))
+        fun turn(view:PhoneScreen) = PhoneTurn(PhoneTask(talk,request),view,emptyList(),PhoneHistory(),null,false,"",emptySet())
+        assertEquals(PhoneCall.Tap(menu),turn(first).quickChoice("1"))
+        val filtered=first.copy(items=listOf(title,chip.copy(selected=true),menu))
+        assertNull(PhoneTools.destination(request,filtered))
+        assertFalse(PhoneEvidence(request,first).permit(PhoneCall.Tap(chip)))
+        val drawer=first.copy(items=first.items+row)
+        assertEquals(PhoneCall.Tap(row),turn(drawer).quickChoice("1"))
+        assertFalse(PhoneEvidence(request,drawer).permit(PhoneCall.Tap(menu)))
+        val opened=first.copy(items=listOf(title.copy(label="Images"),menu))
+        assertEquals("Images",PhoneTools.destination(request,opened))
+        assertNull(PhoneTools.destination("Images 폴더에서 첫 사진 열어 줘",opened))
+        assertNull(PhoneTools.destination("Images 폴더로 이동해 줘",first))
+        assertNull(PhoneTools.destination("MyImages 폴더로 이동해 줘",opened))
     }
     @Test fun finishOnTheRequestedTitleAndStopCyclesDespiteChangingBanners() {
         val page = window.copy(items=listOf(caption.copy(label=other.label),send))

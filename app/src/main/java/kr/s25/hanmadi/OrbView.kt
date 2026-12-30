@@ -12,6 +12,7 @@ import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.os.Build
+import android.os.PowerManager
 import android.view.View
 import kotlin.math.PI
 import kotlin.math.abs
@@ -26,6 +27,9 @@ internal class OrbView(context: Context, private val motion: OrbMotion, private 
     constructor(context: Context) : this(context, OrbMotion())
 
     private val art = OrbArt(small)
+    private val power = context.getSystemService(PowerManager::class.java)
+    private var nextPowerCheck = 0L
+    private var frameDelay = 0L
     private var last = 0L
     private var visible = false
     private val next = Runnable { invalidate() }
@@ -60,6 +64,7 @@ internal class OrbView(context: Context, private val motion: OrbMotion, private 
     fun restart() {
         removeCallbacks(next)
         last = 0L
+        nextPowerCheck = 0L
         if (visible) invalidate()
     }
 
@@ -76,7 +81,15 @@ internal class OrbView(context: Context, private val motion: OrbMotion, private 
         art.draw(canvas, motion)
         canvas.restoreToCount(saved)
         removeCallbacks(next)
-        if (running) postOnAnimationDelayed(next, if (motion.mode == OrbMotion.Mode.IDLE) 18L else 8L)
+        if (running) {
+            if (now >= nextPowerCheck) {
+                val constrained = power.isPowerSaveMode ||
+                    power.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE
+                frameDelay = OrbMotion.frameDelayMs(motion.mode, display?.refreshRate ?: 60f, constrained)
+                nextPowerCheck = now + 2000L
+            }
+            postOnAnimationDelayed(next, frameDelay)
+        }
     }
 }
 
@@ -262,13 +275,26 @@ private class OrbArt(private val small: Boolean) {
         val alphas = intArrayOf(0, 212, 199, 120, 74, 38, 14, 0)
         for (i in colors.indices) colors[i] = (alphas[i / columns] shl 24) or 0x40EAFF
     }
+    // The shell and all five rings use the same radial wave. Only their offsets vary.
+    private val angles = FloatArray(steps+1) { it * (2*PI/steps).toFloat() }
+    private val unitX = FloatArray(steps+1) { cos(angles[it]) }
+    private val unitY = FloatArray(steps+1) { sin(angles[it]) }
+    private val doubleX = FloatArray(steps+1) { cos(2f*angles[it]) }
+    private val doubleY = FloatArray(steps+1) { sin(2f*angles[it]) }
+    private val radii = FloatArray(steps+1)
     private fun contour(t: Float, energy: Float, offset: Float, out: Path) {
+        val shift = offset*.12f - t*.67f
+        val sinShift = offset*sin(shift)
+        val cosShift = offset*cos(shift)
         for (i in 0..steps) {
-            val a = i * (2 * PI / steps).toFloat()
-            val r = 97f + 4f*sin(2*a+.7f+t) + 3.6f*cos(3*a+1.1f-t*.86f) +
-                (1.7f+2.1f*energy)*cos(5*a-.4f+t*1.27f) + offset * sin(2*a-t*.67f+offset*.12f)
-            val x = cos(a)
-            val y = sin(a)
+            if (offset == 0f) {
+                val a = angles[i]
+                radii[i] = 97f + 4f*sin(2*a+.7f+t) + 3.6f*cos(3*a+1.1f-t*.86f) +
+                    (1.7f+2.1f*energy)*cos(5*a-.4f+t*1.27f)
+            }
+            val r = radii[i] + doubleY[i]*cosShift + doubleX[i]*sinShift
+            val x = unitX[i]
+            val y = unitY[i]
             if (i == 0) out.moveTo(r*x,r*y) else out.lineTo(r*x,r*y)
             if (offset == 0f) for (row in inset.indices) {
                 val n = 2 * (row * rim.columns + i)

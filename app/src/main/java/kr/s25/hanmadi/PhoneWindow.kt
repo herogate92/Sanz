@@ -40,7 +40,9 @@ internal class PhoneWindow private constructor(val screen: PhoneScreen, private 
             val items = mutableListOf<PhoneItem>()
             var remaining = 700
             var denied = false
-            fun visit(node: AccessibilityNodeInfo, path: String, depth: Int, parentButton: Boolean): String {
+            val hidden = mutableSetOf<String>()
+            fun visit(node: AccessibilityNodeInfo, path: String, depth: Int, parentButton: Boolean,
+                      collection: Boolean=false, row: String?=null, fields: MutableList<String>?=null): String {
                 if (--remaining < 0 || depth > 32) { denied = true; return "" }
                 if (denied || node.windowId != root.windowId || node.packageName?.toString() != pkg) return ""
                 val visible = node.isVisibleToUser
@@ -53,20 +55,29 @@ internal class PhoneWindow private constructor(val screen: PhoneScreen, private 
                 val edit = visible && node.isEditable
                 val value = if (!visible || node.isShowingHintText) "" else node.text?.toString().orEmpty().trim()
                 val desc = if (visible) node.contentDescription?.toString()?.trim().orEmpty() else ""
-                if (visible && WatchPolicy.blocked((value.take(380)+" "+desc.take(160)))) {
-                    denied = true
-                    return ""
-                }
                 val tap = visible && node.isEnabled && node.isClickable && !edit
                 val scroll = visible && node.isEnabled && node.isScrollable
+                val branch = row ?: path.takeIf { collection && tap && !scroll }
+                val masked = visible && WatchPolicy.blocked(value.take(380)+" "+desc.take(300))
+                if (masked) {
+                    // A protected preview removes the entire list entry, including its children.
+                    // Still walk the tree to reject any sensitive form or password field.
+                    if (branch == null || edit) { denied = true; return "" }
+                    hidden.add(branch)
+                }
                 val own = listOf(value.take(380), desc.take(130)).filter(String::isNotBlank).distinct().joinToString(" ")
                 val children = mutableListOf<String>()
+                val fragments = if (tap) mutableListOf<String>() else if (edit) null else fields
                 for (i in 0 until node.childCount) {
                     if (denied || remaining <= 0 || i > 240) { denied = true; break }
                     val child = node.getChild(i) ?: continue
-                    val caption = visit(child,"$path.$i",depth+1, parentButton || tap)
+                    val caption = visit(child,"$path.$i",depth+1, parentButton || tap,
+                        collection || scroll || node.collectionInfo!=null,branch,fragments)
                     if (caption.isNotEmpty() && children.size < 4) children.add(caption)
                 }
+                if (branch in hidden) return ""
+                if (!tap && !edit && value.isNotBlank() && fields!=null && fields.size<16)
+                    fields.add(value.take(300))
                 val caption = if (own.isNotBlank()) own else children.joinToString(" ").take(200)
                 val label = if (tap) (listOf(own) + children).filter(String::isNotBlank).distinct().joinToString(" ").take(300) else own
                 val box = Rect().also(node::getBoundsInScreen)
@@ -74,7 +85,8 @@ internal class PhoneWindow private constructor(val screen: PhoneScreen, private 
                     val item = PhoneItem(path,label,resource,box.left,box.top,box.right,box.bottom,
                         tap,edit && node.isEnabled,scroll,node.isSelected || node.isChecked,
                         if (edit) value.take(200) else "",hint,
-                        scroll && AccessibilityAction.ACTION_SCROLL_BACKWARD in node.actionList)
+                        scroll && AccessibilityAction.ACTION_SCROLL_BACKWARD in node.actionList,
+                        desc.take(300),if (tap) fragments.orEmpty() else emptyList(),node.isCheckable)
                     nodes[path] = node
                     items.add(item)
                 }
@@ -84,8 +96,10 @@ internal class PhoneWindow private constructor(val screen: PhoneScreen, private 
             }
             visit(root,"r",0,false)
             if (denied) return null
-            val ordered = items.sortedWith(compareBy<PhoneItem> { it.top }.thenBy { it.left })
-            return PhoneWindow(PhoneScreen(pkg,root.windowId,ordered),nodes)
+            if (hidden.isNotEmpty() && items.any { it.edit && !it.search }) return null
+            val ordered = items.filterNot { item -> hidden.any { item.path==it || item.path.startsWith("$it.") } }
+                .sortedWith(compareBy<PhoneItem> { it.top }.thenBy { it.left })
+            return PhoneWindow(PhoneScreen(pkg,root.windowId,ordered,hidden.isNotEmpty()),nodes)
         }
     }
 }

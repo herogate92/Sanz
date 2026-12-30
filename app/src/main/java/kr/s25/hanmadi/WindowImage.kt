@@ -50,7 +50,9 @@ object WindowImage {
         code == AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT ||
             code == AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR
 
-    internal fun captureOnce(service: AccessibilityService, window: Int, job: LocalModel.Job,
+    // For text-only planning the OS still has to allow capture of this specific window.
+    // A successful check returns an empty buffer without copying or encoding any pixels.
+    internal fun captureOnce(service: AccessibilityService, window: Int, job: LocalModel.Job, encode: Boolean = true,
                              result: (ByteArray?, Int?) -> Unit) {
         if (Build.VERSION.SDK_INT < 34 || job.cancelled) { result(null,null); return }
         service.takeScreenshotOfWindow(window, screens, object : AccessibilityService.TakeScreenshotCallback {
@@ -59,6 +61,7 @@ object WindowImage {
                 val bytes = runCatching {
                     shot.hardwareBuffer.use { buffer ->
                         check(!job.cancelled)
+                        if (!encode) return@use ByteArray(0)
                         val hw = checkNotNull(Bitmap.wrapHardwareBuffer(buffer, shot.colorSpace))
                         val bitmap = try { checkNotNull(hw.copy(Bitmap.Config.ARGB_8888, false)) } finally { hw.recycle() }
                         try {

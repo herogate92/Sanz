@@ -2,6 +2,7 @@ package kr.s25.hanmadi
 
 import kotlin.math.exp
 import kotlin.math.ln
+import kotlin.math.roundToInt
 
 /** Shared by the large orb and the chat header. All state changes happen on the UI thread. */
 internal class OrbMotion {
@@ -41,6 +42,16 @@ internal class OrbMotion {
     }
 
     companion object {
+        // Aim for a whole number of display refreshes per draw. Post halfway
+        // between the last unwanted vsync and the target to allow for jitter.
+        fun frameDelayMs(mode: Mode, hz: Float, constrained: Boolean): Long {
+            val idle = mode == Mode.IDLE
+            val fps = if (constrained) (if (idle) 15 else 30) else (if (idle) 30 else 60)
+            val refresh = hz.takeIf { it in 24f..360f } ?: 60f
+            val frames = (refresh / fps).roundToInt()
+            return if (frames <= 1) 0L else ((frames - .5f) * 1000 / refresh).toLong()
+        }
+
         // Use the power already computed for speech detection. No additional recording buffer.
         fun pcmLevel(meanSquare: Long): Float =
             (ln(meanSquare.coerceAtLeast(1L) / 22500f) / 7.5f).coerceIn(0f, 1f)

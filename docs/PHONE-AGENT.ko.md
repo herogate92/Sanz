@@ -1,6 +1,6 @@
-# SANZ 2.12 · 화면을 보며 휴대폰 조작하기
+# SANZ 2.13 · 화면을 보며 휴대폰 조작하기
 
-[APK 받기](https://github.com/herogate92/Sanz/releases/download/v2.12.0/Sanz-2.12.0.apk) · [모델 준비](../models/README.md) · [테스트와 제약](TESTING.md)
+[APK 받기](https://github.com/herogate92/Sanz/releases/download/v2.13.0/Sanz-2.13.0.apk) · [모델 준비](../models/README.md) · [테스트와 제약](TESTING.md)
 
 ## 사용 방법
 
@@ -14,7 +14,7 @@
 
 Gemma가 요청과 Android 실행 목록을 보고 앱을 제안합니다. 이전에 선택한 앱과 일부 한글 별칭을 힌트로 씁니다. 설치된 앱의 이름이 별칭 목록에 없어도 직접 선택할 수 있습니다.
 
-작업 중에는 현재 앱의 창 이미지, 화면에 표시된 글과 컨트롤, 직전 동작과 결과로 선택지를 다시 만듭니다. Gemma가 한 번에 한 가지를 선택하면 샌즈가 대상 창과 버튼을 다시 확인합니다. 메뉴나 순서가 바뀌면 다음 화면에서 다시 판단합니다. 앱별 고정 이동 순서를 쓰지 않습니다. 시간 표현, 화면 제목, 선택된 탭, 중복 동작과 전송 버튼 등은 공통 규칙으로도 확인합니다.
+작업 중에는 현재 앱의 창 이미지, 화면에 표시된 글과 컨트롤, 직전 동작과 결과로 선택지를 다시 만듭니다. Gemma가 한 번에 한 가지를 선택하면 샌즈가 대상 창과 버튼을 다시 확인합니다. 화면 전환 중에는 같은 화면을 두 차례 확인한 경우에만 대기 시간을 앞당깁니다. 판단하는 동안 선택한 탭이 바뀌면 이전 결과를 버립니다. 앱별 고정 이동 순서를 쓰지 않습니다. 시간 표현, 화면 제목, 선택된 탭, 중복 동작과 전송 버튼 등은 공통 규칙으로도 확인합니다.
 
 | 작업 | 확인할 점 |
 |---|---|
@@ -38,6 +38,11 @@ adb -e shell am force-stop kr.s25.phonefixture
 adb -e shell am instrument -w -e case art kr.s25.phonefixture/.Probe
 ```
 
-각 시험 전에 샌즈 홈으로 돌아오세요. `art`는 위치가 달라지는 메뉴에서 전시 장소를 찾습니다. `news`, `feed`, `steer`, `chat`, `cancel`은 시험 앱에서만 실행됩니다. 메시지는 시험 앱에 로컬로 표시됩니다. `files`와 `clock`은 영어 환경의 기본 Files와 Clock 앱을 사용합니다. 시험 기기에는 개인 자료와 계정을 넣지 마세요.
+각 시험 전에 샌즈 홈으로 돌아오세요. 강제 종료 후에는 화면 도우미 연결도 확인하세요.
+
+- `timer`는 먼저 ‘시계에서 타이머 열어 줘’를 내 루틴에 저장한 상태에서 실행합니다. 탭 질문과 “그럼 그거 열어 줘”가 저장한 단계와 일치하는지 확인합니다.
+- `dialogue`는 산책 이야기를 한 줄로 요약합니다. `query`는 YouTube가 있는 시험 기기에서 검색어를 바꾼 뒤 새 검토 화면까지만 확인합니다.
+
+`art`는 위치가 달라지는 메뉴에서 전시 장소를 찾습니다. `news`, `feed`, `steer`, `chat`, `cancel`은 시험 앱에서만 실행됩니다. 메시지는 시험 앱에 로컬로 표시됩니다. `files`와 `clock`은 영어 환경의 기본 Files와 Clock 앱을 사용합니다. 시험 기기에는 개인 자료와 계정을 넣지 마세요.
 
 [모델 선택지](../app/src/main/java/kr/s25/hanmadi/PhoneTurn.kt) · [실행 및 검증](../app/src/main/java/kr/s25/hanmadi/PhoneSession.kt) · [창 읽기](../app/src/main/java/kr/s25/hanmadi/PhoneWindow.kt) · [위치 확인](../app/src/main/java/kr/s25/hanmadi/PhoneGesture.kt)

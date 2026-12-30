@@ -4,6 +4,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class OrbMotionTest {
+    @Test fun frameBudgetTracksDisplayAndPowerWithoutChangingMotionSpeed() {
+        fun frames(hz: Int, mode: OrbMotion.Mode, limited: Boolean): Int {
+            val delay = OrbMotion.frameDelayMs(mode, hz.toFloat(), limited)
+            return (delay * hz / 1000).toInt() + 1
+        }
+        for (hz in listOf(60,90,120)) {
+            assertEquals(hz/30,frames(hz,OrbMotion.Mode.IDLE,false))
+            assertEquals(hz/15,frames(hz,OrbMotion.Mode.IDLE,true))
+            assertEquals(hz/30,frames(hz,OrbMotion.Mode.LISTENING,true))
+            assertEquals(if (hz==60) 1 else 2,frames(hz,OrbMotion.Mode.LISTENING,false))
+        }
+        assertEquals(25L, OrbMotion.frameDelayMs(OrbMotion.Mode.IDLE,Float.NaN,false))
+    }
+
     @Test fun amplitudeComesFromTheSameSamplesAsSpeechDetection() {
         val gate = SpeechGate()
         val values = shortArrayOf(32767, -450, 450, 32767)

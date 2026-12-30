@@ -19,6 +19,13 @@ class VoiceCapture(
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val job = LocalModel.Job()
+    // Written and consumed on LocalModel.worker in FIFO order. No speculative
+    // result is ever posted to the UI, even if it finishes before recording.
+    private class Preview {
+        val job = LocalModel.Job()
+        var output: LocalModel.Output? = null
+    }
+    @Volatile private var preview: Preview? = null
     @Volatile private var recorder: AudioRecord? = null
     private var done = false
 
@@ -28,8 +35,9 @@ class VoiceCapture(
         main.postDelayed({ runCatching { recorder?.stop() } }, duration)
         main.postDelayed({ finish(null,"음성 처리 시간이 끝났어요.") }, duration + 25_000)
         inputWorker.execute {
-            val wave = runCatching { record(until) }.getOrNull()
+            val wave = runCatching { record(until,gpu) }.getOrNull()
             if (wave == null || job.cancelled) {
+                discardPreview()
                 wave?.fill(0)
                 main.post { finish(null,"음성이 없거나 마이크를 사용할 수 없어요.") }
             } else {
@@ -39,14 +47,26 @@ class VoiceCapture(
         }
     }
 
+    private fun recognize(wave: ByteArray, gpu: Boolean, work: LocalModel.Job): LocalModel.Output? =
+        runCatching {
+            check(!job.cancelled && !work.cancelled)
+            LocalModel.infer(File(context.noBackupFilesDir,LocalModel.FILE), context.cacheDir,
+                SpeechAudio.PROMPT, gpu, null, work, wave, 64, visionReady=true, appControl=true)
+        }.getOrNull()
+
+    private fun discardPreview() {
+        preview?.job?.cancel()
+        preview=null
+    }
+
     private fun transcribe(wave: ByteArray, gpu: Boolean) {
+        val pending=preview
         LocalModel.worker.execute {
-            val heard = runCatching {
-                check(!job.cancelled)
-                LocalModel.infer(File(context.noBackupFilesDir,LocalModel.FILE), context.cacheDir,
-                    SpeechAudio.PROMPT, gpu, null, job, wave, 64)
-            }.getOrNull()
-            wave.fill(0)
+            val heard = try {
+                pending?.output?.takeIf { !pending.job.cancelled && SpeechAudio.clean(it.code)!=null }
+                    ?: recognize(wave,gpu,job)
+            } finally { wave.fill(0) }
+            if (job.cancelled) return@execute
             val words = heard?.code?.let(SpeechAudio::clean)
             main.post { finish(words, if (words == null) "음성을 확인하지 못했어요. 다시 말해 주세요."
                 else "Gemma로 받아썼어요  ·  ${heard.generationMs} ms\n내용을 확인하고 위쪽 화살표를 누르세요.") }
@@ -54,7 +74,7 @@ class VoiceCapture(
     }
 
     @SuppressLint("MissingPermission")
-    private fun record(until: Long): ByteArray? {
+    private fun record(until: Long, gpu: Boolean): ByteArray? {
         val rate = SpeechAudio.RATE
         val gate = SpeechGate()
         val frame = ShortArray(rate / 50)
@@ -68,6 +88,7 @@ class VoiceCapture(
             check(!job.cancelled && input.state == AudioRecord.STATE_INITIALIZED)
             input.startRecording()
             var size = 0
+            var previews = 0
             while (!job.cancelled && SystemClock.elapsedRealtime() < until && size < data.size) {
                 val n = input.read(frame,0,minOf(frame.size,data.size-size),AudioRecord.READ_BLOCKING)
                 if (n <= 0) break
@@ -79,12 +100,32 @@ class VoiceCapture(
                 size += n
                 val initial = gate.started
                 if (gate.accept(frame,0,n)) break
+                if (!gate.previewReady && preview!=null) discardPreview()
+                // Only a complete pause can use a preview. Skip work near the recording limit.
+                if (gate.previewReady && preview==null && previews<2 && !job.cancelled &&
+                    gate.canFinish(data.size-size, until-SystemClock.elapsedRealtime())) {
+                    previews++
+                    val candidate=Preview()
+                    val sample=SpeechAudio.wav(data,size)
+                    preview=candidate
+                    LocalModel.worker.execute {
+                        try { candidate.output=recognize(sample,gpu,candidate.job) }
+                        finally { sample.fill(0) }
+                    }
+                }
                 if (level != null) {
                     val strength = OrbMotion.pcmLevel(gate.meanSquare)
                     main.post { if (!done) level.invoke(strength) }
                 }
-                if (!initial && gate.started) main.post { if (!done) beginning() }
+                if (!initial && gate.started && !job.cancelled) {
+                    main.post { if (!done) beginning() }
+                    // A permission grant or an intervening text-only task can
+                    // leave the audio encoder cold. Load it while speech continues.
+                    LocalModel.prepareControl(File(context.noBackupFilesDir,LocalModel.FILE),
+                        context.cacheDir,gpu,withAudio=true)
+                }
             }
+            if (!gate.complete) discardPreview()
             return if (gate.started && !job.cancelled && size >= rate/5) SpeechAudio.wav(data,size) else null
         } finally {
             recorder = null
@@ -103,6 +144,7 @@ class VoiceCapture(
         done = true
         main.removeCallbacksAndMessages(null)
         job.cancel()
+        discardPreview()
         runCatching { recorder?.stop() }
     }
 

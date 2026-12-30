@@ -6,7 +6,7 @@ $root=Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $build=New-Item -ItemType Directory -Path "$root\.local\phone-test" -Force
 $classes=New-Item -ItemType Directory -Path "$build\classes" -Force
 $bt=Get-ChildItem -Directory "$env:ANDROID_HOME\build-tools" | Where-Object {$_.Name -match '^\d+\.\d+\.\d+$'} |
-    Sort-Object {[version]$_.Name} -Descending | Select-Object -First 1
+    Sort-Object {[version]$_.Name} -Descending | Select-Object -First 1 -ExpandProperty FullName
 $android="$env:ANDROID_HOME\platforms\android-34\android.jar"
 function Assert-ToolOk { if ($LASTEXITCODE -ne 0) {throw "Fixture tool failed $LASTEXITCODE"} }
 Push-Location $build

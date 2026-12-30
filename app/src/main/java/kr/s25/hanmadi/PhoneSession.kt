@@ -26,12 +26,69 @@ internal class PhoneSession(
     private val card = PhoneCard(host)
     private val model = File(host.noBackupFilesDir,LocalModel.FILE)
     private var job: LocalModel.Job? = null
+    private class Preparation(val request: PhoneTask, val work: LocalModel.Job = LocalModel.Job()) {
+        // Both writes and reads occur on the serial model executor.
+        var text: PhoneTurn.PreparedText? = null
+    }
+    private var preparation: Preparation? = null
     private var ended = false
     private var paused = false
     private var inputId: Long? = null
     private var actions = 0
     private var attempts = 0
+    private var listReadyBy = 0L
     private var due = start
+    private var transition: PhoneTransition? = null
+    private var pace: PhonePace? = null
+    private var originalPackages: Array<String>? = null
+    private var sawLaunch = false
+
+    // Narrow notifications to the user-approved package while this session is
+    // active. Polling remains available when the system rejects a filter update.
+    private fun watchTarget() {
+        sawLaunch=false
+        runCatching {
+            val info=host.serviceInfo ?: return
+            if (originalPackages==null) originalPackages=info.packageNames?.copyOf() ?: return
+            info.packageNames=arrayOf(task.app.pkg)
+            host.serviceInfo=info
+        }
+    }
+    private fun stopWatching() {
+        val previous=originalPackages ?: return
+        runCatching {
+            val info=host.serviceInfo ?: return
+            info.packageNames=previous
+            host.serviceInfo=info
+            originalPackages=null
+        }
+    }
+    fun windowChanged(pkg: String?) {
+        if (ended || pkg!=task.app.pkg || paused || inputId!=null || job!=null || card.visible) return
+        if (launchUntil!=0L) {
+            if (sawLaunch) return
+            sawLaunch=true
+            handler.removeCallbacks(tick)
+            handler.post(tick)
+        } else if (pace?.signal(now())==true) {
+            handler.removeCallbacks(tick)
+            handler.postDelayed(tick,nextTick())
+        }
+    }
+    private fun settle(delay: Long, before: PhoneScreen, action: PhoneCall) {
+        val time=now()
+        due=time+delay
+        transition=if (draft==null && !market && (action is PhoneCall.Tap || action==PhoneCall.Back))
+            PhoneTransition(before,action) else null
+        pace=transition?.let { PhonePace(time,due,launch=false) }
+    }
+    private fun nextTick(): Long {
+        if (job!=null || paused || card.visible || inputId!=null) return 250L
+        val time=now()
+        if (launchUntil>time) return 100L
+        val next=pace?.next ?: due
+        return if (next>time) (next-time).coerceIn(25L,250L) else 200L
+    }
     private var launchUntil = start+10_000L
     private var missingSince = 0L
     private var confirmationUntil = 0L
@@ -44,6 +101,8 @@ internal class PhoneSession(
     private var installingUntil = 0L
     private var priorPackages = emptySet<String>()
     private var lastTarget = ""
+    private var selection: PhoneEvidence.Selection? = null
+    private fun evidence(screen: PhoneScreen) = PhoneEvidence(task.request,screen,selection)
     private var market = false
     private var lastMove: Pair<PhoneScreen,PhoneCall>? = null
     private var state = "앱을 여는 중"
@@ -63,15 +122,37 @@ internal class PhoneSession(
         bar.steering()
         bar.show()
         status("앱을 여는 중")
+        watchTarget()
         activity.startActivity(intent)
         LocalModel.prepareControl(model,host.cacheDir,gpu)
-        handler.postDelayed(tick,250)
+        prepareMessage()
+        handler.postDelayed(tick,nextTick())
+    }
+    private fun prepareMessage() {
+        if (market || !gpu) return
+        val prompt=PhoneTurn.preparePrompt(task.request) ?: return
+        val pending=Preparation(task)
+        preparation=pending
+        // Overlap a request-only model call with Android launching the app.
+        // No window data, UI action or target is available to this job.
+        LocalModel.worker.execute {
+            if (pending.work.cancelled) return@execute
+            val raw=runCatching {
+                LocalModel.infer(model,host.cacheDir,prompt,gpu,null,pending.work,
+                    maxTokens=120,visionReady=true,appControl=true).code
+            }.getOrNull() ?: return@execute
+            if (!pending.work.cancelled) pending.text=PhoneTurn.PreparedText(pending.request,raw)
+        }
+    }
+    private fun clearPreparation() {
+        preparation?.work?.cancel()
+        preparation=null
     }
     private val tick = object : Runnable {
         override fun run() {
             if (ended) return
             guarded { poll() }
-            if (!ended) handler.postDelayed(this,250)
+            if (!ended) handler.postDelayed(this,nextTick())
         }
     }
     private fun guarded(block: () -> Unit) {
@@ -93,18 +174,30 @@ internal class PhoneSession(
         if (root?.packageName?.toString() != task.app.pkg) {
             if (now() < launchUntil) return
             // A transient system window must never receive an action.
-            if (missingSince == 0L) missingSince=now()
+            if (missingSince == 0L) {
+                missingSince=now()
+                cancelJob()
+                transition=null
+                if (card.visible) return finish(outcome ?: "확인 중 창이 바뀌어 실행하지 않았어요.")
+            }
             if (now()-missingSince > 1_600) finish(outcome ?: "대상 앱이 바뀌어 멈췄어요.")
             return
         }
         if (missingSince != 0L) {
-            cancelJob()
-            if (card.visible) return finish("확인 중 창이 바뀌어 실행하지 않았어요.")
             missingSince=0
+            due=now()+400L
         }
         if (launchUntil != 0L) {
             launchUntil=0L
-            due=now()+650
+            // The first window can still be moving after Android reports it active.
+            // A changing signature would discard even a correct model decision.
+            transition=null
+            val time=now()
+            due=time+820L
+            if (!market && draft==null) {
+                pace=PhonePace(time,due,launch=true)
+                if (sawLaunch) pace?.signal(time)
+            }
         }
         if (card.visible) {
             if (now() > confirmationUntil) finish(outcome ?: "확인 시간이 지나 실행하지 않았어요.")
@@ -116,7 +209,9 @@ internal class PhoneSession(
             paint()
             return
         }
-        if (now() < due) return
+        val observedAt=now()
+        val early=observedAt<due
+        if (early && observedAt<(pace?.next ?: due)) return
         if (installingUntil != 0L) {
             val installed = Launchers.catalog(host).entries.filter { it.pkg !in priorPackages }.distinctBy { it.pkg }
             if (installed.isNotEmpty()) {
@@ -128,8 +223,29 @@ internal class PhoneSession(
             return
         }
         if (actions >= 24) return finish("24회 조작 후 멈췄어요.")
-        val screen = live()?.screen ?: return retry("화면을 읽을 수 없거나 보호된 내용이 있어요. 로그인 화면이라면 직접 로그인한 뒤 다시 요청하세요.")
-        if (draft==null) PhoneTools.destination(task.request,screen)?.let {
+        // Only stable screens can start early. An event never skips the live
+        // window checks before a tool call or a user confirmation.
+        val pending=transition
+        val screen=PhoneWindow.read(root,task.app.pkg)?.screen
+        if (early && pace?.stable(screen,observedAt)!=true) return
+        pace=null
+        transition=null
+        if (screen==null) {
+            if (early) return
+            return retry("화면을 읽을 수 없거나 보호된 내용이 있어요. 로그인 화면이라면 직접 로그인한 뒤 다시 요청하세요.")
+        }
+        val proof=evidence(screen)
+        val page=proof.summaryPage()
+        if (early && pending!=null && !pending.ready(proof,page)) return
+        if (early && pending==null && (screen.redacted ||
+            screen.items.none { it.tap || it.edit || it.scroll } && !proof.structuredNavigation)) return
+        // Sorted lists often attach the heading before the rows. Give the content a
+        // short chance to appear before asking the planner to scroll or wait.
+        if (proof.chronological && proof.candidates.isEmpty()) {
+            if (listReadyBy==0L) listReadyBy=now()+900
+            if (now()<listReadyBy) return
+        } else listReadyBy=0L
+        if (draft==null && !proof.latest) PhoneTools.destination(task.request,screen)?.let {
             return complete("‘${it.take(54)}’ 화면을 확인했어요.")
         }
         val previous = lastMove
@@ -147,7 +263,9 @@ internal class PhoneSession(
                 if (!changed) correction = "No visible change. Do not repeat that action."
             }
         }
-        infer(screen,false)
+        // A verified detail page for a summary request already identifies the content.
+        // Ask the model to select the key sentences in one turn, with the same live recheck.
+        infer(screen,page!=null,proof,page)
     }
 
     private fun handlesMarket() = runCatching {
@@ -173,26 +291,41 @@ internal class PhoneSession(
         card.show("진행 방법 확인",note+"\n원하는 화면으로 직접 이동한 뒤 지시를 이어갈 수도 있어요.",
             "이어서 요청","마치기",{finish(note)},::input)
     }
-    private fun infer(screen: PhoneScreen, reading: Boolean) {
+    private fun infer(screen: PhoneScreen, reading: Boolean, proof: PhoneEvidence=evidence(screen),
+                      page: DetailPage?=if (reading) proof.summaryPage() else null) {
         val work=LocalModel.Job()
         job=work
+        val pending=preparation
         status(if (reading) "내용 정리 중" else "다음 동작 판단 중")
-        val turn=PhoneTurn(task,screen,history.toList(),issued,draft,market,correction,rejected.toSet())
-        val prompt=if (reading) ScreenReading.prompt(task,screen,history,earlier.toList()) else turn.prompt()
-        WindowImage.capture(host,screen.window,work) { image ->
+        // Reading has no action menu. Avoid building one on the accessibility thread.
+        val turn=if (reading) null else PhoneTurn(task,screen,history.toList(),issued,draft,market,correction,rejected.toSet(),proof)
+        val textOnly=screen.redacted || proof.self || page!=null || (!reading && proof.structuredNavigation)
+        val prompt=page?.prompt() ?: if (reading) ScreenReading.prompt(task,screen,history,earlier.toList()) else null
+        WindowImage.captureOnce(host,screen.window,work,encode=!textOnly) { image, _ ->
             handler.post {
                 if (work !== job || work.cancelled) { image?.fill(0); return@post }
                 if (image == null) {
                     job=null
                     return@post retry("창 이미지를 확인하지 못했어요.")
                 }
+                // Require a capturable window even in text-only mode. Private previews never
+                // reach the model, including through screenshot pixels.
+                if (textOnly) image.fill(0)
                 LocalModel.worker.execute {
-                    val answer=runCatching {
-                        LocalModel.infer(model,host.cacheDir,prompt,gpu,image,work,
-                            maxTokens=if (reading) 190 else 22,appControl=true).code
+                    // A short text-only decision cannot switch apps, tap pixels or change
+                    // the action list. Ambiguous results go through the full planner.
+                    val quick=if (turn!=null && turn.canQuickPlan) runCatching {
+                        val code=LocalModel.infer(model,host.cacheDir,turn.quickPrompt(),gpu,null,work,
+                            maxTokens=6,visionReady=true,appControl=true).code
+                        turn.quickChoice(code)
+                    }.getOrNull() else null
+                    val answer=if (quick!=null) null else runCatching {
+                        val code=LocalModel.infer(model,host.cacheDir,prompt ?: checkNotNull(turn).prompt(),gpu,if(textOnly) null else image,work,
+                            maxTokens=if (reading && page==null) 190 else 22,visionReady=true,appControl=true).code
+                        if (page==null) code else ScreenReading.excerpts(page,code).orEmpty()
                     }.getOrNull()
-                    val proposal=if (!reading && answer!=null) turn.choose(answer) else null
-                    if (proposal is PhoneCall.Gesture) {
+                    val proposal=quick ?: answer?.let { turn?.choose(it) }
+                    if (proposal is PhoneCall.Gesture && !textOnly) {
                         handler.post {
                             try {
                                 if (work===job && !work.cancelled) {
@@ -204,8 +337,8 @@ internal class PhoneSession(
                         return@execute
                     }
                     image.fill(0)
-                    val action=if (proposal is PhoneCall.Type || proposal is PhoneCall.Find) {
-                        runCatching {
+                    val action=if (turn!=null && (proposal is PhoneCall.Type || proposal is PhoneCall.Find)) {
+                        turn.preparedArgument(proposal,pending?.text) ?: runCatching {
                             val raw=LocalModel.infer(model,host.cacheDir,turn.argumentPrompt(proposal),gpu,null,work,
                                 maxTokens=120,visionReady=true,appControl=true).code
                             turn.argument(proposal,raw)
@@ -215,13 +348,15 @@ internal class PhoneSession(
                         if (work !== job || work.cancelled) return@result
                         job=null
                         guarded {
-                            if (answer==null) return@guarded finish("Gemma 응답을 받지 못했어요.")
+                            if (answer==null && quick==null) return@guarded finish("모델 응답을 받지 못했어요.")
                             val current=live()?.screen
-                            if (current==null || !screen.sameWindow(current))
+                            if (current==null || !screen.sameSelection(current))
                                 return@guarded retry("창이 바뀌어 새 지시가 필요해요.")
                             if (reading) {
-                                val text=answer.trim()
-                                if (ScreenReading.text(screen)!=ScreenReading.text(current))
+                                val text=answer.orEmpty().trim()
+                                val updated=evidence(current)
+                                if (!updated.permit(PhoneCall.Read) || ScreenReading.text(screen)!=ScreenReading.text(current) ||
+                                    (page!=null && page!=updated.summaryPage()))
                                     return@guarded retry("읽던 내용이 바뀌어 결과를 보류했어요.")
                                 if (text.isBlank() || text.length>760 || WatchPolicy.blocked(text) ||
                                     !CompanionPolicy.safeText(text) || "<|" in text || "|>" in text)
@@ -230,7 +365,11 @@ internal class PhoneSession(
                             }
                             if (proposal!=null && action==null)
                                 return@guarded assist("입력할 문구를 요청에서 정확히 찾지 못했어요. 내용을 알려 주세요.")
-                            decideCall(screen,current,action)
+                            if (action is PhoneCall.Tap) {
+                                val tap=evidence(current).currentTap(action)
+                                    ?: return@guarded retry("선택한 항목이 바뀌어 목록을 다시 볼게요.")
+                                decideCall(current,current,tap)
+                            } else decideCall(screen,current,action)
                         }
                     }
                 }
@@ -279,6 +418,7 @@ internal class PhoneSession(
 
     private fun decideCall(before: PhoneScreen, current: PhoneScreen, call: PhoneCall?) {
         correction=""
+        if (call!=null && !evidence(current).permit(call)) return retry("항목이나 대상이 바뀌어 다시 확인할게요.")
         when (call) {
             is PhoneCall.Gesture -> finish("위치를 확인하지 못했어요.")
             PhoneCall.Ask -> assist("원하는 대상이나 다음에 할 일을 조금 더 알려 주세요.")
@@ -317,9 +457,11 @@ internal class PhoneSession(
                 val app = apps.named(call.name).singleOrNull()?.takeIf { it != task.app && AppMission.eligible(it) }
                     ?: return retry("전환할 앱을 정확히 찾지 못했어요.",call)
                 confirm("${app.title} 열기","${app.pkg}\n이 앱에서도 화면을 읽고 계속 진행할까요?","열고 계속") {
-                    if (live()?.screen?.let(before::sameWindow)!=true) return@confirm finish("승인한 창이 바뀌었어요.")
+                    if (live()?.screen!=before) return@confirm finish("승인한 화면이 바뀌었어요.")
                     val intent = Launchers.intent(host,app) ?: return@confirm finish("이 앱을 열 수 없어요.")
+                    clearPreparation()
                     task=task.copy(app=app)
+                    selection=null
                     market=handlesMarket()
                     earlier.clear()
                     rejected.clear()
@@ -328,6 +470,7 @@ internal class PhoneSession(
                     actions++
                     history.add("OPEN ${app.title}")
                     launchUntil=now()+10_000
+                    watchTarget()
                     attempts=0
                     status("다른 앱을 여는 중")
                     host.startActivity(intent)
@@ -351,7 +494,7 @@ internal class PhoneSession(
             is PhoneCall.Tap -> {
                 if (draft?.input?.search == false && PhoneTools.sendRequested(task.request))
                     return finish("작성한 글은 그대로 뒀어요. 화면에서 직접 확인해 주세요.")
-                if (PhoneTools.review(call.node) || draft?.input?.search == false)
+                if (evidence(current).review(call.node) || draft?.input?.search == false)
                     confirm("버튼 확인",context(current)+"\n${call.node.meta.take(120)}","누르기") {
                         dispatch(before,call,call.node,verified=true)
                     }
@@ -372,7 +515,10 @@ internal class PhoneSession(
     private fun dispatch(before: PhoneScreen, proposed: PhoneCall, target: PhoneItem?, verified: Boolean=false) {
         val window = live() ?: return finish("승인한 앱을 확인할 수 없어요.")
         val screen = window.screen
-        if (!before.sameWindow(screen)) return retry("앱 창이 바뀌었어요.")
+        if (!before.sameSelection(screen)) return if (verified) finish("승인한 화면이 바뀌어 실행하지 않았어요.")
+            else retry("앱 창이나 선택한 항목이 바뀌었어요.")
+        val proof = evidence(screen)
+        if (!proof.permit(proposed)) return finish("승인한 대상이나 목록이 바뀌어 중지했어요.")
         val call = if (verified && proposed is PhoneCall.Type && before!=screen) {
             if (!before.sameEditor(screen)) return finish("입력할 대상이 바뀌어 실행하지 않았어요.")
             proposed.copy(node=screen.items.single { it.edit })
@@ -394,9 +540,15 @@ internal class PhoneSession(
         val result = if (item != null) window.perform(item,call)
             else call == PhoneCall.Back && host.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
         if (!result) return retry("앱이 동작을 받지 않았어요. 다른 방법이 필요해요.",call)
+        when (call) {
+            is PhoneCall.Tap -> selection=proof.selection(call.node)
+            PhoneCall.Back, is PhoneCall.Search -> selection=null
+            else -> Unit
+        }
         actions++
         rejected.clear()
-        if (call is PhoneCall.Tap) lastTarget = PhoneTools.data(call.node.label,80)
+        if (call is PhoneCall.Type) clearPreparation()
+        if (call is PhoneCall.Tap) lastTarget = if (selection?.subject!=null) "본인" else PhoneTools.data(call.node.label,80)
         if (call is PhoneCall.Scroll) {
             earlier.addLast(ScreenReading.text(screen).takeLast(1500))
             if (earlier.size>4) earlier.removeFirst()
@@ -413,14 +565,16 @@ internal class PhoneSession(
         }
         if (call !is PhoneCall.Type) draft=null
         history.add(when(call) {
-            is PhoneCall.Tap -> "TAP ${PhoneTools.data(call.node.label,28)}"
+            is PhoneCall.Tap -> "TAP ${lastTarget.take(28)}"
             is PhoneCall.Scroll -> "SCROLL ${call.direction}"
             is PhoneCall.Type -> "TYPE into ${if (call.node.search) "search" else "editor"}"
             is PhoneCall.Search -> "SEARCH submitted"
             else -> "BACK"
         })
         lastMove=screen to call
-        due=now()+if (call is PhoneCall.Tap) 1200 else 800
+        val delay=if (call is PhoneCall.Tap && (proof.latest || proof.self)) 700L
+            else if (call is PhoneCall.Tap) 1200L else 800L
+        settle(delay,screen,call)
         status("결과 확인 중")
     }
 
@@ -441,6 +595,8 @@ internal class PhoneSession(
         card.show("샌즈 · ${task.app.title}",message,"이어서 요청","마치기",{finish(message)},::input)
     }
     private fun cancelJob() {
+        pace=null
+        clearPreparation()
         job?.cancel()
         job=null
     }
@@ -450,6 +606,7 @@ internal class PhoneSession(
         cancelJob()
         card.close()
         paused=!paused
+        transition=null
         due=now()+400
         status(if (paused) "일시정지" else "화면 확인 중")
     }
@@ -477,6 +634,7 @@ internal class PhoneSession(
             outcome=null
             paused=false
             task=task.copy(request=request)
+            selection=null
             earlier.clear()
             rejected.clear()
             lastTarget=""
@@ -484,6 +642,8 @@ internal class PhoneSession(
             attempts=0
             correction=""
             lastMove=null
+            transition=null
+            listReadyBy=0L
             issued.clear()
             draft=null
             history.clear()
@@ -497,6 +657,7 @@ internal class PhoneSession(
         if (ended) return
         ended=true
         cancelJob()
+        stopWatching()
         handler.removeCallbacksAndMessages(null)
         card.close()
         bar.close()

@@ -211,6 +211,11 @@ class GuideService : AccessibilityService() {
         super.onDestroy()
     }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event!=null && (event.eventType==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+                event.eventType==AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
+                event.eventType==AccessibilityEvent.TYPE_VIEW_SCROLLED)) {
+            agent?.windowChanged(event.packageName?.toString())
+        }
         val s = run ?: return
         if (event?.packageName?.toString() == s.pkg && event.eventType != AccessibilityEvent.TYPE_VIEW_CLICKED)
             s.wake()
