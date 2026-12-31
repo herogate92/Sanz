@@ -2,13 +2,22 @@ package kr.s25.hanmadi
 
 /**
  * An event only advances a read. It never supplies a target. A busy app cannot
- * postpone the normal deadline. Sample at most three times before it.
+ * postpone the normal deadline. The standard schedule has up to three reads.
+ * Only a known clock tab gets an early launch probe. It needs a fresh menu
+ * match and no model latency. Other launches can still resize during inference.
  */
 internal class PhonePace(private val start: Long, private val deadline: Long,
-                         private val launch: Boolean) {
+                         private val launch: Boolean, private val tab: TabNavigation? = null,
+                         private val direct: TabNavigation? = null) {
     private val fallback = if (launch) deadline else minOf(deadline,start+370)
-    var next = fallback
-        private set
+    private var regular = fallback
+    private var probe = when {
+        launch && direct!=null -> start+170L
+        !launch && tab!=null -> start+90L
+        else -> deadline
+    }
+    private var preview: PhoneScreen? = null
+    val next get() = minOf(regular,probe)
     private var samples = 0
     private var first: PhoneScreen? = null
     private var firstAt = 0L
@@ -17,13 +26,23 @@ internal class PhonePace(private val start: Long, private val deadline: Long,
         if (time < start || time >= deadline || samples>0) return false
         val old=next
         val floor=start + if (launch) 500L else 200L
-        next=minOf(fallback,maxOf(floor,time+80))
+        regular=minOf(fallback,maxOf(floor,time+80))
         return next<old
     }
 
     fun stable(screen: PhoneScreen?, time: Long): Boolean {
         if (time>=deadline) return true
         if (time<next) return false
+        if (time<regular && (tab!=null || direct!=null)) {
+            val expected = screen!=null && if (launch) direct?.directTarget(screen)!=null
+                else tab?.reached(screen)==true
+            if (expected && preview==screen) return true
+            probe = if (expected && preview==null) time+90 else deadline
+            preview = screen
+            return false
+        }
+        preview=null
+        probe=deadline
         samples++
         val gap=if (launch) 130L else 95L
         val usable=screen?.takeIf { it.items.isNotEmpty() }
@@ -32,7 +51,7 @@ internal class PhonePace(private val start: Long, private val deadline: Long,
         // A changed or missing view must never count towards the old pair.
         first=usable
         firstAt=time
-        next=when {
+        regular=when {
             launch && samples>=2 || samples>=3 -> deadline
             launch -> minOf(deadline,time+gap)
             else -> minOf(deadline,maxOf(time+gap,fallback-65))

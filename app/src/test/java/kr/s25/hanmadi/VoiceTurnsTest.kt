@@ -5,6 +5,19 @@ import org.junit.Test
 import kr.s25.hanmadi.VoiceTurns.Phase
 
 class VoiceTurnsTest {
+    @Test fun textReplyCanReopenInputImmediatelyAndIgnoreLateAudioErrors() {
+        val turns = VoiceTurns()
+        turns.listen()
+        assertTrue(turns.accept("첫 질문"))
+        val skipped = turns.answer("글로 표시한 답변")
+        assertTrue(turns.finished(skipped))
+        turns.listen()
+        assertFalse(turns.playing(skipped))
+        assertFalse(turns.finished(skipped))
+        assertTrue(turns.accept("다음 질문"))
+        assertEquals(1,turns.answers)
+        assertEquals(Phase.THINKING,turns.phase)
+    }
     @Test fun answersReopenListeningOnlyAfterPlayback() {
         val session = VoiceTurns()
         session.listen()

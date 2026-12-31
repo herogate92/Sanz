@@ -3,6 +3,8 @@ plugins {
     id 'org.jetbrains.kotlin.android'
 }
 
+def kananaDir = providers.gradleProperty('kananaDir').orNull
+def hybrid = kananaDir != null
 android {
     namespace 'kr.s25.hanmadi'
     compileSdk 34
@@ -11,8 +13,9 @@ android {
         minSdk 31
         targetSdk 34
         ndk { abiFilters 'arm64-v8a', 'x86_64' }
-        versionCode 34
-        versionName '2.14.0'
+        versionCode 39
+        versionName '2.16.0-beta.3'
+        buildConfigField 'boolean', 'KANANA', hybrid.toString()
     }
     // The original signing key stays outside the checkout and distributable archives.
     def sanzKey = new File(System.getProperty('user.home'), '.android/sanz/debug.keystore')
@@ -34,7 +37,7 @@ android {
     }
     packaging {
         // The S25 build includes ARM64. x86_64 is kept for emulator smoke tests.
-        jniLibs { useLegacyPackaging = false }
+        jniLibs { useLegacyPackaging = hybrid }
     }
 }
 kotlin { jvmToolchain(21); compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
@@ -42,3 +45,7 @@ dependencies {
     implementation 'com.google.ai.edge.litertlm:litertlm-android:0.21.0'
     testImplementation 'junit:junit:4.13.2'
 }
+
+// The offline APK keeps its original permission list and package name.
+if (providers.gradleProperty('sanzPc').isPresent()) apply from: 'pc.gradle'
+if (hybrid) apply from: 'kanana.gradle'

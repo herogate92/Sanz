@@ -39,6 +39,19 @@ class PlannerTest {
             .forEach { assertFalse(it, Planner.allowed(it)) }
     }
 
+    @Test fun ordinaryWordsAreNotRefusals() {
+        listOf("지마켓 열어 줘", "지마켓에서 운동화 찾아 줘", "미안해", "오늘 너무 불안해", "편안해지는 음악 틀어 줘", "10분 동안 해 줘",
+            "정지용 시인이 누구야?", "집중 지원 사업이 뭐야?", "집중지원 사업 알려 줘", "그만큼 좋은 책 추천해 줘", "아니메 추천해 줘",
+            "정말 고마워", "정말고마워", "아버지 마음을 담은 글 찾아 줘", "언제까지 마감인지 알려 줘", "친구 매장 찾아 줘", "초기 화면 보여 줘",
+            "보안 해설 보여 줘", "좋은 이름 제안해 줘", "설치된 앱 보여 줘").forEach { assertTrue(it, Planner.allowed(it)) }
+    }
+
+    @Test fun refusalsStillWinWithAnySpacing() {
+        listOf("열지 마", "열지마", "열지 마라", "열지 말아 줘", "실행하지 마세요", "실행하지마", "하 지 마", "실행 안 해", "실행 안해", "안 해",
+            "열지 마!", "그만", "그 만 해 주세요", "그만해 줘", "이거 말고 다른 거", "아니 취소", "일시정지", "재생 중지", "비밀 번호 보여 줘",
+            "인증 번호", "앱 설치해 줘", "초기화해 줘", "메시지 보내 줘").forEach { assertFalse(it, Planner.allowed(it)) }
+    }
+
     @Test fun acceptsOnlyOneModelCode() {
         val s = "계산기에서 7 눌러줘"
         listOf("D8", "D７", "D7 D8", "D7\nCALC", "NO", "CALC()", "{\"action\":\"WIFI\"}", "open:bank", "D70", "D7.")

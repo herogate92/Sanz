@@ -10,6 +10,34 @@ class AppCatalogTest {
     private val talk = LauncherApp("KakaoTalk", "com.kakao.talk", "Chat")
     private val apps = AppCatalog(listOf(video, web, notes, talk))
 
+    @Test fun aTranslationCanOnlyMatchTheSameInstalledLauncherAndResource() {
+        val label = LauncherApp.LabelSource(10200,"/data/app/example/base.apk",123)
+        val original = LauncherApp("시계","com.google.android.deskclock","ClockActivity",label)
+        val translated = original.copy(title="Clock")
+        assertTrue(original.matchesForLaunch(translated))
+        assertTrue(translated.matchesForLaunch(original))
+        assertFalse(original.matchesForLaunch(translated.copy(activity="OtherAlias")))
+        assertFalse(original.matchesForLaunch(translated.copy(pkg="different.clock")))
+        assertFalse(original.matchesForLaunch(translated.copy(source=label.copy(uid=10201))))
+        assertFalse(original.matchesForLaunch(translated.copy(source=label.copy(resource=124))))
+        assertFalse(original.matchesForLaunch(original.copy(source=label.copy(apk="/data/app/update/base.apk"))))
+        assertFalse(original.matchesForLaunch(translated.copy(title="은행")))
+        assertFalse(notes.matchesForLaunch(notes.copy(title="Notes")))
+        val literal = original.copy(source=label.copy(resource=0))
+        assertFalse(literal.matchesForLaunch(literal.copy(title="Clock")))
+        assertTrue(literal.matchesForLaunch(literal))
+    }
+
+    @Test fun clockVoiceAliasesRequireOneInstalledLauncher() {
+        val clock = LauncherApp("Clock","com.google.android.deskclock","Main")
+        val catalog = AppCatalog(listOf(clock))
+        assertEquals(listOf(clock),catalog.mentioned("시계 앱에서 타이머를 열어줘"))
+        assertTrue(catalog.addressed("시계 앱에서 타이머를 열어줘",clock))
+        assertEquals(listOf(clock),catalog.named("시계"))
+        val second = clock.copy(pkg="com.sec.android.app.clockpackage")
+        assertNull(AppCatalog(listOf(clock,second)).resolve("시계열어줘"))
+    }
+
     @Test fun installedLabelWorksWithoutAnAlias() {
         for (line in listOf("봄노트 열어 줘", "봄 노트 앱을 좀 켜 주세요!", "봄 노트 실행",
             "봄노트를 띄워줘", "봄 노트 어플 실행시켜 줘", "봄 노트 보여 줄래?")) {

@@ -1,0 +1,4 @@
+Kanana is licensed in accordance with the Kanana Open License Agreement. Copyright © KAKAO Corp. All Rights Reserved.
+Powered by Kanana
+Use of these materials is subject to the Kanana Open License Agreement including section 2.2, Policy on Prohibited Use. See notices/Kanana-LICENSE.txt.
+The SANZ private Android build uses a Q4_K_M conversion of Kanana-2-o-1.3b by Xylolabs and an audio encoder converted by SANZ to dynamic-length ONNX from the Kanana audio tower. The original upstream files are not modified in place.

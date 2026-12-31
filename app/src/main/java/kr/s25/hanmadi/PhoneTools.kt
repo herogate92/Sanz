@@ -2,7 +2,7 @@ package kr.s25.hanmadi
 
 /** Model inputs and results are data. Only an exact tool call can reach the executor. */
 data class PhoneTask(val app: LauncherApp, val request: String) {
-    val detail get() = "${app.pkg}\n$request\n\nGemma가 현재 화면과 직전 결과를 보고 매번 다음 동작을 선택해요. 검색어는 앱에 전달돼요. 입력, 전송, 설치, 다른 앱 열기는 따로 확인해요. 작업 막대에서 중지하거나 지시를 바꿀 수 있어요."
+    val detail get() = "${app.pkg}\n$request\n\n명확한 시계 탭은 화면에서 확인해 바로 열고, 그 외에는 Gemma가 다음 동작을 선택해요. 검색어는 앱에 전달돼요. 입력, 전송, 설치, 다른 앱 열기는 따로 확인해요. 작업 막대에서 중지하거나 지시를 바꿀 수 있어요."
 }
 
 internal sealed interface PhoneRoute {
@@ -125,11 +125,11 @@ internal sealed interface PhoneCall {
 
 internal object PhoneTools {
     private val privateRequest = Regex("인증번호|비밀번호|본인인증|일회용암호|송금|계좌이체|결제|구매해|삭제해|초기화|비번|password|passcode|checkout")
-    private val unsafe = Regex("삭제|지우기|제거|결제|구매|주문하기|이체|송금|허용|동의|권한|가입|인증|로그인|로그아웃|비밀번호|차단|통화|전화걸기|신고|신청|설치|녹음|녹화|촬영|초기화|동기화|delete|remove|purchase|checkout|buynow|placeorder|install|record|signout|login|signin|allow|approve|password|payment|permission")
-    private val billing = Regex("구독|subscribe|카드등록|addcard|결제수단|billing")
     private val effect = Regex("다운로드|팔로우|좋아요|공유|게시|업로드|등록|저장|작성완료|제출|보관하기|예약|수정완료|follow|share|upload|confirm|reply|submit|save|download|publish|applychanges")
+    private fun risk(node: PhoneItem) =
+        ControlRisk.of(node.label,node.resource,node.hint,node.description,control=!node.edit)
     fun review(node: PhoneItem) = node.label.isBlank() || node.label.length>160 ||
-        effect.containsMatchIn(clean(node.meta))
+        effect.containsMatchIn(clean(node.meta)) || risk(node)==ControlRisk.Level.CONFIRM
     fun actionLabel(text:String) = effect.containsMatchIn(clean(text))
     private val send = Regex("(?:(?:메시지|메세지|문자)?(?:전송|보내기)(?:버튼)?|(?:btn|message)?send(?:message|button|icon|btn|layout|buttonlayout)?|messagebuttonsend)")
     private val delivery = Regex("전송|보내기|send")
@@ -144,14 +144,16 @@ internal object PhoneTools {
     fun valid(request: String) = request.isNotBlank() && request.length <= Planner.MAX_INPUT &&
         request.none { it.isISOControl() || it in "<>|" } && !privateRequest.containsMatchIn(clean(request)) &&
         !negative.containsMatchIn(clean(request)) && CompanionPolicy.safeText(request)
+    // A valid payload can contain a question. A top-level request to operate an app cannot.
+    fun validAction(request: String) = valid(request) && !QuestionIntent.isQuestion(request)
     fun isSend(node: PhoneItem) = send.matches(clean(node.label)) || node.label.isBlank() && send.matches(clean(node.resource))
-    fun blocked(node: PhoneItem) = unsafe.containsMatchIn(clean(node.meta)) || billing.containsMatchIn(clean(node.meta)) ||
+    fun blocked(node: PhoneItem) = risk(node)==ControlRisk.Level.BLOCK ||
         !node.edit && !isSend(node) && delivery.containsMatchIn(clean(node.meta))
     fun sendRequested(request: String) = valid(request) && sendIntent.containsMatchIn(clean(request))
     /** Only an opt-in live utterance with an unambiguous, model-selected installed app may start. */
     fun canStart(spoken: Boolean, enabled: Boolean, request: String, catalog: AppCatalog,
                  target: LauncherApp, plan: Plan?, ready: ControlSetup): Boolean {
-        if (!spoken || !enabled || !valid(request) || !AppMission.eligible(target) ||
+        if (!spoken || !enabled || !validAction(request) || !AppMission.eligible(target) ||
             catalog.mentioned(request).singleOrNull()!=target || catalog.named(target.title).size!=1) return false
         return when (plan) {
             is Plan.Direct -> plan.target==target

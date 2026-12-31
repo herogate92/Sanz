@@ -1,0 +1,7 @@
+step,phone_frame_x,phone_frame_y,monitor_target_x,monitor_target_y,monitor_observed_x,monitor_observed_y,error_x_px,error_y_px,attempt,pc_ms_since_first_hit,phone_ms_since_first_send,phone_paint_count,round_trip_ms
+1,1256,2304,176,1224,175,1223,-1,-1,1,0,0,816,218
+2,1570,2304,490,1224,489,1223,-1,-1,1,752,778,825,160
+3,1413,2389,333,1309,332,1308,-1,-1,1,1485,1505,837,212
+4,1256,2389,176,1309,175,1308,-1,-1,1,2263,2292,848,260
+5,1570,2389,490,1309,489,1308,-1,-1,1,3101,3130,859,201
+6,1413,2304,333,1224,332,1223,-1,-1,1,3868,3903,869,177

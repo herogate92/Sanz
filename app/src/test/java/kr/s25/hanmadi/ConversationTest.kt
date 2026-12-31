@@ -169,6 +169,42 @@ class ConversationTest {
         assertNull(chat.newsSearch("스포츠 뉴스"))
     }
 
+    @Test fun generalQuestionsSkipUnrelatedLauncherCandidates() {
+        val chat=Conversation()
+        for (text in listOf("하늘은 왜 파랗게 보여?","무지개는 어떻게 생겨?", "커피를 마시면 왜 잠이 안 와?",
+                "달은 왜 모양이 바뀌어?","냉장고는 어떻게 작동해?")) {
+            assertTrue(text,chat.directChat(text,catalog,false))
+            assertTrue(text,chat.directChat(text,catalog,true))
+        }
+        for (text in Planner.samples+listOf("왜 유튜브에서 광고가 나와?","왜 사진이 사라졌지?",
+                "왜 그런지 보여줘","열기","메모 보여","갤러리에서 왜 안 보여?",
+                "오늘 날씨는 왜 흐려?","타이머 왜 멈췄지?","메모에서 왜 그런지 찾아줘",
+                "화면이 왜 어둡지?","어떻게 가?", "하늘은 왜 파란지 검색해 줘","왜 비밀번호가 필요해?"))
+            assertFalse(text,chat.directChat(text,catalog,false))
+        chat.select(notes)
+        assertFalse(chat.directChat("왜 그런 거야?",catalog,false))
+    }
+
+    @Test fun englishQuestionsBypassPhoneRoutingEvenWhenChatAppsAreInstalled() {
+        val withAssistant = AppCatalog(catalog.entries + LauncherApp("ChatGPT","com.openai.chatgpt","Main"))
+        val chat = Conversation()
+        for (handsFree in listOf(false,true)) {
+            for (text in listOf("Why is the sky blue", "  WHY is the sky blue? ", "How does gravity work?",
+                    "What is photosynthesis?", "Is the moon a planet", "Can you explain rainbows?",
+                    "When did dinosaurs live?", "What's a solar eclipse?", "Why do birds fly?")) {
+                assertTrue(text,chat.directChat(text,withAssistant,handsFree))
+            }
+            for (text in listOf("Can you open YouTube?", "Could you set a timer?", "What's the weather today?",
+                    "Why is YouTube slow?", "How do I change my settings?", "Where are my photos?",
+                    "Can you send a message?", "What is my password?", "What is ChatGPT?",
+                    "Why is the sky blue 검색해 줘", "Do a search for cats")) {
+                assertFalse(text,chat.directChat(text,withAssistant,handsFree))
+            }
+        }
+        chat.select(notes)
+        assertFalse(chat.directChat("Why is the sky blue",withAssistant,false))
+    }
+
     @Test fun recallIsTextOnlyAndBounded() {
         val chat=Conversation()
         assertFalse(chat.isChatFollowUp("처음에 뭐라고 했지?"))

@@ -30,7 +30,7 @@ try {
         if ([int]$report.testsuite.skipped -or [int]$report.testsuite.errors -or [int]$report.testsuite.failures) { throw 'Unit test gate failed.' }
         $total += [int]$report.testsuite.tests
     }
-    if ($total -lt 349) { throw 'Incomplete test suite.' }
+    if ($total -lt 445) { throw 'Incomplete test suite.' }
     & (Join-Path $bt.FullName 'apksigner.bat') verify --verbose $apk
     if ($LASTEXITCODE -ne 0) { throw 'APK signature check failed.' }
     $previousEncoding = [Console]::OutputEncoding
@@ -42,7 +42,7 @@ try {
     }
     if ($LASTEXITCODE -ne 0 -or !$badging.Contains("package: name='kr.s25.hanmadi'") -or
         !$badging.Contains("launchable-activity: name='kr.s25.hanmadi.MainActivity'") -or
-        !$badging.Contains("versionName='2.14.0'") -or !$badging.Contains("versionCode='34'") -or
+        !$badging.Contains("versionName='2.16.0-beta.3'") -or !$badging.Contains("versionCode='39'") -or
         $badging.Contains("application-debuggable") -or !$badging.Contains("'x86_64'") -or
         !$badging.Contains("'arm64-v8a'")) { throw 'Invalid package, ABI or launcher.' }
     $sanzLabel = [string]([char]0xc0cc) + [char]0xc988
@@ -61,7 +61,7 @@ try {
     Write-Output "Non-debuggable personal build, launcher, ABIs, signature and permissions verified. No app installation performed."
     $outDir = Join-Path $root 'releases'
     $null = New-Item -ItemType Directory -Force -Path $outDir
-    $out = Join-Path $outDir 'Sanz-2.14.0.apk'
+    $out = Join-Path $outDir 'Sanz-2.16.0-beta.3.apk'
     Copy-Item -LiteralPath $apk -Destination $out -Force
     $checksum = Get-FileHash -LiteralPath $out -Algorithm SHA256
     ($checksum.Hash.ToLowerInvariant() + '  ' + (Split-Path -Leaf $out)) |

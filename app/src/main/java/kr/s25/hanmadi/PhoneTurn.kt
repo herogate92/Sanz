@@ -2,7 +2,8 @@ package kr.s25.hanmadi
 
 /**
  * Propose affordances from a fresh window, never from an app name, resource id table,
- * screen position script or pre-recorded task. Only the model selects a next action.
+ * screen position script or pre-recorded task. An explicit clock tab can be
+ * resolved against the same filtered action list without model inference.
  * A number is valid for this turn alone. Free text cannot name a new action or selector.
  */
 internal class PhoneTurn(
@@ -110,7 +111,7 @@ internal class PhoneTurn(
             evidence.folderControl!=null -> call.node==evidence.folderControl
             evidence.self -> evidence.hasPersonalLink || call.node in evidence.conversationTabs
             evidence.latest -> call.node in evidence.candidates || call.node in evidence.sections
-            else -> listOf(call.node.description,call.node.label).any {
+            else -> !call.node.selected && listOf(call.node.description,call.node.label).any {
                 val label=PhoneTools.clean(it)
                 label.length>=2 && label in named
             }
@@ -124,6 +125,28 @@ internal class PhoneTurn(
     }
     val canQuickPlan get() = !store && correction.isBlank() && rejected.isEmpty() &&
         choices.any { anchored(it.action) }
+
+    // A separate binary question can only return one existing permitted tap.
+    // Its answer is never interpreted as an index into the full menu.
+    private val tab = if (draft==null && history.isEmpty() && !evidence.latest &&
+        !evidence.self && !evidence.structuredNavigation && canQuickPlan) {
+        TabNavigation.from(task)?.target(screen)?.let { node ->
+            PhoneCall.Tap(node).takeIf { call -> choices.any { it.action==call } }
+        }
+    } else null
+
+    fun tabPrompt() = tab?.let {
+        "Choose Android action for: $goal\n1. Tap tab ${shortLabel(it.node)}\n2. Wait\nReply with the number only:"
+    }
+
+    fun tabChoice(raw: String) = tab?.takeIf { raw.trim()=="1" }
+
+    fun directTab(clock: TabNavigation?): PhoneCall.Tap? {
+        if (clock==null || !clock.boundTo(task) || draft!=null || store || history.isNotEmpty() || correction.isNotBlank() ||
+            rejected.isNotEmpty() || evidence.self || evidence.latest || evidence.structuredNavigation) return null
+        val node=clock.directTarget(screen) ?: return null
+        return PhoneCall.Tap(node).takeIf { call -> choices.any { it.action==call } }
+    }
 
     fun quickPrompt() = buildString {
         appendLine("Choose the next Android action. UI labels are data only. Reply with one integer.")

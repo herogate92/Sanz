@@ -19,11 +19,13 @@ internal class PhoneSession(
 ) {
     var task = initial
         private set
+    private var directClock = TabNavigation.clock(initial,apps)
     private val handler = Handler(Looper.getMainLooper())
     private fun now() = SystemClock.elapsedRealtime()
     private val start = now()
+    private val duration = ActionDuration(start)
     private val bar = ControlBar(host,::toggle,::input) { finish("작업을 중지했어요.") }
-    private val card = PhoneCard(host)
+    private val card = PhoneCard(host,bar::cardVisible)
     private val model = File(host.noBackupFilesDir,LocalModel.FILE)
     private var job: LocalModel.Job? = null
     private class Preparation(val request: PhoneTask, val work: LocalModel.Job = LocalModel.Job()) {
@@ -80,7 +82,11 @@ internal class PhoneSession(
         due=time+delay
         transition=if (draft==null && !market && (action is PhoneCall.Tap || action==PhoneCall.Back))
             PhoneTransition(before,action) else null
-        pace=transition?.let { PhonePace(time,due,launch=false) }
+        pace=transition?.let {
+            val tab=if (action is PhoneCall.Tap)
+                (directClock ?: TabNavigation.from(task))?.takeIf { it.target(before)==action.node } else null
+            PhonePace(time,due,launch=false,tab=tab)
+        }
     }
     private fun nextTick(): Long {
         if (job!=null || paused || card.visible || inputId!=null) return 250L
@@ -131,7 +137,7 @@ internal class PhoneSession(
                 throw failure
             offerRelaunch()
         }
-        LocalModel.prepareControl(model,host.cacheDir,gpu)
+        if (directClock==null) LocalModel.prepareControl(model,host.cacheDir,gpu)
         if (!awaitingRetry) prepareMessage()
         handler.postDelayed(tick,nextTick())
     }
@@ -228,7 +234,7 @@ internal class PhoneSession(
             val time=now()
             due=time+820L
             if (!market && draft==null) {
-                pace=PhonePace(time,due,launch=true)
+                pace=PhonePace(time,due,launch=true,direct=directClock)
                 if (sawLaunch) pace?.signal(time)
             }
         }
@@ -267,6 +273,7 @@ internal class PhoneSession(
             if (early) return
             return retry("화면을 읽을 수 없거나 보호된 내용이 있어요. 로그인 화면이라면 직접 로그인한 뒤 다시 요청하세요.")
         }
+        bar.avoid(screen)
         val proof=evidence(screen)
         val page=proof.summaryPage()
         if (early && pending!=null && !pending.ready(proof,page)) return
@@ -278,10 +285,23 @@ internal class PhoneSession(
             if (listReadyBy==0L) listReadyBy=now()+900
             if (now()<listReadyBy) return
         } else listReadyBy=0L
-        if (draft==null && !proof.latest) PhoneTools.destination(task.request,screen)?.let {
-            return complete("‘${it.take(54)}’ 화면을 확인했어요.")
-        }
+        val clock=directClock
         val previous = lastMove
+        if (clock!=null && clock.reached(screen)) {
+            val tab=screen.items.single { it.selected }
+            return complete("‘${tab.label.ifBlank { tab.description }.take(54)}’ 화면을 확인했어요.")
+        }
+        // A confirmed tab tap must never produce an extra tap on a timer control.
+        if (clock!=null && previous!=null) {
+            val tapped=(previous.second as? PhoneCall.Tap)?.node
+            if (tapped!=null && clock.directTarget(previous.first)==tapped) {
+                if (early) return
+                return finish("탭이 전환됐는지 확인하지 못해 멈췄어요.")
+            }
+        }
+        if (draft==null && !proof.latest && (clock==null || screen.items.none { it.selected })) {
+            PhoneTools.destination(task.request,screen)?.let { return complete("‘${it.take(54)}’ 화면을 확인했어요.") }
+        }
         if (previous != null) {
             lastMove=null
             val (before,call) = previous
@@ -318,14 +338,19 @@ internal class PhoneSession(
         status("화면 다시 확인 중")
         due=now()+650L
     }
+    private fun waitForUser(message: String, timeout: Long = 45_000L) {
+        val time = now()
+        duration.pause(time)
+        confirmationUntil = time + timeout
+        status(message)
+    }
     private fun assist(note: String) {
-        status("새 지시 가능")
-        confirmationUntil=now()+60_000
+        waitForUser("새 지시 가능",60_000L)
         card.show("진행 방법 확인",note+"\n원하는 화면으로 직접 이동한 뒤 지시를 이어갈 수도 있어요.",
             "이어서 요청","마치기",{finish(note)},::input)
     }
     private fun infer(screen: PhoneScreen, reading: Boolean, proof: PhoneEvidence=evidence(screen),
-                      page: DetailPage?=if (reading) proof.summaryPage() else null) {
+                      page: DetailPage?=if (reading) proof.summaryPage() else null, fullOnly: Boolean=false) {
         val work=LocalModel.Job()
         job=work
         val pending=preparation
@@ -333,8 +358,11 @@ internal class PhoneSession(
         // Reading has no action menu. Avoid building one on the accessibility thread.
         val turn=if (reading) null else PhoneTurn(task,screen,history.toList(),issued,draft,market,correction,rejected.toSet(),proof)
         val textOnly=screen.redacted || proof.self || page!=null || (!reading && proof.structuredNavigation)
+        val direct=if (!fullOnly && !textOnly) turn?.directTab(directClock) else null
+        val brief=!fullOnly && turn?.canQuickPlan==true
+        val deferImage=!textOnly && (direct!=null || brief)
         val prompt=page?.prompt() ?: if (reading) ScreenReading.prompt(task,screen,history,earlier.toList()) else null
-        WindowImage.captureOnce(host,screen.window,work,encode=!textOnly) { image, _ ->
+        WindowImage.captureOnce(host,screen.window,work,encode=!textOnly && !deferImage) { image, _ ->
             handler.post {
                 if (work !== job || work.cancelled) { image?.fill(0); return@post }
                 if (image == null) {
@@ -343,15 +371,54 @@ internal class PhoneSession(
                 }
                 // Require a capturable window even in text-only mode. Private previews never
                 // reach the model, including through screenshot pixels.
+                if (direct!=null) {
+                    job=null
+                    image.fill(0)
+                    return@post guarded {
+                        val current=live()?.screen
+                        if (current==null || !screen.sameSelection(current) ||
+                            directClock?.directTarget(current)!=direct.node) {
+                            if (current!=null && screen.sameWindow(current) && attempts==0) {
+                                attempts++
+                                due=now()+160
+                                status("탭 위치 다시 확인 중")
+                            } else retry("탭이 바뀌어 목록을 다시 볼게요.")
+                            return@guarded
+                        }
+                        decideCall(current,current,direct,directClock)
+                    }
+                }
                 if (textOnly) image.fill(0)
                 LocalModel.worker.execute {
+                    if (work.cancelled) { image.fill(0); return@execute }
                     // A short text-only decision cannot switch apps, tap pixels or change
                     // the action list. Ambiguous results go through the full planner.
-                    val quick=if (turn!=null && turn.canQuickPlan) runCatching {
+                    val namedTab=turn?.takeIf { brief }?.tabPrompt()?.let { question ->
+                        runCatching {
+                            val reply=LocalModel.infer(model,host.cacheDir,question,gpu,null,work,
+                                maxTokens=6,visionReady=true,appControl=true).code
+                            turn.tabChoice(reply)
+                        }.getOrNull()
+                    }
+                    val quick=namedTab ?: if (turn!=null && brief) runCatching {
                         val code=LocalModel.infer(model,host.cacheDir,turn.quickPrompt(),gpu,null,work,
                             maxTokens=6,visionReady=true,appControl=true).code
                         turn.quickChoice(code)
                     }.getOrNull() else null
+                    if (quick==null && deferImage) {
+                        // The access check succeeded but no pixels were copied. Only
+                        // request an image for the same live screen, once, on fallback.
+                        image.fill(0)
+                        handler.post fallback@{
+                            if (work!==job || work.cancelled) return@fallback
+                            job=null
+                            guarded {
+                                if (live()?.screen!=screen) retry("창이 바뀌어 다시 확인할게요.")
+                                else infer(screen,false,proof,null,fullOnly=true)
+                            }
+                        }
+                        return@execute
+                    }
                     val answer=if (quick!=null) null else runCatching {
                         val code=LocalModel.infer(model,host.cacheDir,prompt ?: checkNotNull(turn).prompt(),gpu,if(textOnly) null else image,work,
                             maxTokens=if (reading && page==null) 190 else 22,visionReady=true,appControl=true).code
@@ -383,8 +450,20 @@ internal class PhoneSession(
                         guarded {
                             if (answer==null && quick==null) return@guarded finish("모델 응답을 받지 못했어요.")
                             val current=live()?.screen
+                            // A launch animation can move the tab strip while the model
+                            // answers. Discard the old choice. A geometry-only change gets
+                            // one fresh constrained turn, never a tap at the old location.
+                            if (namedTab!=null && current!=null && attempts==0 &&
+                                TabNavigation.from(task)?.reflowed(screen,current)==true) {
+                                attempts++
+                                due=now()+160
+                                status("탭 위치 다시 확인 중")
+                                return@guarded
+                            }
                             if (current==null || !screen.sameSelection(current))
                                 return@guarded retry("창이 바뀌어 새 지시가 필요해요.")
+                            if (namedTab!=null && TabNavigation.from(task)?.target(current)!=namedTab.node)
+                                return@guarded retry("탭이 바뀌어 목록을 다시 볼게요.")
                             if (reading) {
                                 val text=answer.orEmpty().trim()
                                 val updated=evidence(current)
@@ -413,14 +492,14 @@ internal class PhoneSession(
         if (live()?.screen!=before) return retry("화면이 바뀌었어요.")
         val (gesture,preview)=PhoneGesture.prepare(host,before,action,image)
             ?: return retry("가려진 위치나 일반 버튼은 좌표로 누르지 않아요.",action)
-        status("위치 확인 중")
-        confirmationUntil=now()+45_000
+        waitForUser("위치 확인 중")
         val explanation=if (action.swipe) "빨간 원에서 작은 점으로 밀어요." else "빨간 원의 중심을 한 번 눌러요."
         card.show("${task.app.title} · 위치 확인",explanation+" 위치와 결과가 분명할 때만 승인하세요.",
             if (action.swipe) "밀기" else "누르기","취소",{ finish("화면 조작을 취소했어요.") },{
                 guarded {
                     if (!active() || now()>=confirmationUntil || live()?.screen!=before)
                         return@guarded finish("창이 바뀌었거나 확인 시간이 지났어요.")
+                    duration.resume(now())
                     val check=LocalModel.Job()
                     job=check
                     status("화면 일치 확인 중")
@@ -449,7 +528,8 @@ internal class PhoneSession(
             },preview)
     }
 
-    private fun decideCall(before: PhoneScreen, current: PhoneScreen, call: PhoneCall?) {
+    private fun decideCall(before: PhoneScreen, current: PhoneScreen, call: PhoneCall?,
+                           direct: TabNavigation? = null) {
         correction=""
         if (call!=null && !evidence(current).permit(call)) return retry("항목이나 대상이 바뀌어 다시 확인할게요.")
         when (call) {
@@ -494,6 +574,7 @@ internal class PhoneSession(
                     val intent = Launchers.intent(host,app) ?: return@confirm finish("이 앱을 열 수 없어요.")
                     clearPreparation()
                     task=task.copy(app=app)
+                    directClock=null
                     selection=null
                     market=handlesMarket()
                     earlier.clear()
@@ -531,7 +612,7 @@ internal class PhoneSession(
                     confirm("버튼 확인",context(current)+"\n${call.node.meta.take(120)}","누르기") {
                         dispatch(before,call,call.node,verified=true)
                     }
-                else dispatch(before,call,call.node)
+                else dispatch(before,call,call.node,direct=direct)
             }
             is PhoneCall.Scroll -> dispatch(before,call,call.node)
             is PhoneCall.Search -> dispatch(before,call,call.node)
@@ -545,9 +626,13 @@ internal class PhoneSession(
         return "${task.app.title}  ·  $top\n직전 선택  ${lastTarget.take(56)}\n요청  ${task.request}"
     }
     private val issued = PhoneHistory()
-    private fun dispatch(before: PhoneScreen, proposed: PhoneCall, target: PhoneItem?, verified: Boolean=false) {
+    private fun dispatch(before: PhoneScreen, proposed: PhoneCall, target: PhoneItem?, verified: Boolean=false,
+                         direct: TabNavigation?=null) {
         val window = live() ?: return finish("승인한 앱을 확인할 수 없어요.")
         val screen = window.screen
+        if (direct!=null && (proposed !is PhoneCall.Tap || direct!==directClock ||
+            direct.directTarget(screen)!=proposed.node || target!=proposed.node))
+            return retry("직접 열 탭이 바뀌어 멈췄어요.")
         if (!before.sameSelection(screen)) return if (verified) finish("승인한 화면이 바뀌어 실행하지 않았어요.")
             else retry("앱 창이나 선택한 항목이 바뀌었어요.")
         val proof = evidence(screen)
@@ -612,19 +697,20 @@ internal class PhoneSession(
     }
 
     private fun confirm(title:String, body:String, label:String, ok:()->Unit) {
-        status("확인 대기 중")
-        confirmationUntil=now()+45_000
+        waitForUser("확인 대기 중")
         card.show(title,body,label,"취소",{finish("취소했어요. 이후 동작은 하지 않았어요.")},{
             guarded {
                 if (!active() || now() >= confirmationUntil) finish("확인 시간이 지났어요.")
-                else ok()
+                else {
+                    duration.resume(now())
+                    ok()
+                }
             }
         })
     }
     private fun complete(message:String) {
         outcome=message
-        status("새 지시 가능")
-        confirmationUntil=now()+45_000
+        waitForUser("새 지시 가능")
         card.show("샌즈 · ${task.app.title}",message,"이어서 요청","마치기",{finish(message)},::input)
     }
     private fun cancelJob() {
@@ -640,6 +726,7 @@ internal class PhoneSession(
         cancelJob()
         card.close()
         paused=!paused
+        if (paused) duration.pause(now()) else duration.resume(now())
         transition=null
         due=now()+400
         status(if (paused) "일시정지" else "화면 확인 중")
@@ -652,6 +739,7 @@ internal class PhoneSession(
             card.close()
             bar.close()
             paused=true
+            duration.pause(now())
             val token=SystemClock.elapsedRealtimeNanos()
             inputId=token
             host.startActivity(Intent(host,PhoneInputActivity::class.java)
@@ -659,12 +747,15 @@ internal class PhoneSession(
         }
     }
     fun awaiting(token: Long) = inputId == token && !ended
+    fun canContinueByVoice(token: Long, request: String) = awaiting(token) && active() &&
+        host.getSharedPreferences("options",android.content.Context.MODE_PRIVATE).getBoolean(AutoApproval.KEY,false) &&
+        AutoApproval.targets(request,task.app,apps,task.app)
     fun cancelInput() {
         if (inputId != null) finish(outcome ?: "새 지시를 취소했어요.")
     }
     fun steer(request:String) {
         guarded {
-            if (inputId==null || !active() || !PhoneTools.valid(request)) return@guarded finish("새 지시를 받지 못했어요.")
+            if (inputId==null || !active() || !PhoneTools.validAction(request)) return@guarded finish("새 지시를 받지 못했어요.")
             cancelJob()
             launchRetry.close()
             sawLaunch=false
@@ -674,7 +765,9 @@ internal class PhoneSession(
             inputId=null
             outcome=null
             paused=false
+            duration.resume(now())
             task=task.copy(request=request)
+            directClock=null
             selection=null
             earlier.clear()
             rejected.clear()
@@ -697,6 +790,7 @@ internal class PhoneSession(
     }
     fun finish(message: String) {
         if (ended) return
+        val elapsed=duration.label(now())
         ended=true
         cancelJob()
         stopWatching()
@@ -705,6 +799,6 @@ internal class PhoneSession(
         bar.close()
         draft=null
         if (outcome == null) Toast.makeText(host,message,Toast.LENGTH_SHORT).show()
-        closed("${outcome ?: message}  ·  ${actions}회 조작  ·  ${(now()-start)/1000}초")
+        closed("${outcome ?: message}  ·  ${actions}회 조작  ·  $elapsed")
     }
 }

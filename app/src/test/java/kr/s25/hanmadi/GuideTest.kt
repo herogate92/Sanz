@@ -150,6 +150,11 @@ class GuideTest {
         assertEquals(Interjection.RESUME,Speech.interpret("다시 계속해 줘"))
         assertEquals(Interjection.REPLACE,Speech.interpret("시계에서 스톱워치 열어줘"))
         assertEquals(Interjection.UNKNOWN,Speech.interpret("송금"))
+        // A stop must survive any spacing and any following word.
+        listOf("멈 춰", "그 만", "정지 용산역", "집중해서 중지", "그만큼 했으면 멈춰", "하지 마")
+            .forEach { assertEquals(it,Interjection.STOP,Speech.interpret(it)) }
+        listOf("그만큼 내려 줘", "집중 지원 찾아 줘", "정지용 찾아 줘")
+            .forEach { assertEquals(it,Interjection.REPLACE,Speech.interpret(it)) }
     }
     @Test fun medianAndWindow() {
         val l = Latencies()

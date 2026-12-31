@@ -295,7 +295,8 @@ object MissionPolicy {
     }
     fun dangerous(value: String): Boolean {
         val text = value.lowercase().filter(Char::isLetterOrDigit)
-        return forbidden.containsMatchIn(text) || recording.containsMatchIn(text)
+        return forbidden.containsMatchIn(text) || recording.containsMatchIn(text) ||
+            ControlRisk.of(value)!=ControlRisk.Level.NONE
     }
 
     // Do not join two complete resource words into a spurious "edit" action.

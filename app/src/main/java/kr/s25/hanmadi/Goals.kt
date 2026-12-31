@@ -94,8 +94,10 @@ object Routes {
 
 enum class Interjection { STOP, PAUSE, RESUME, REPLACE, UNKNOWN }
 object Speech {
+    // Drop only these whole words. Any other phrase that resembles a stop still stops the task.
+    private val ordinary = Regex("그만큼|그만한|정지용|취소선|집중 ?지원")
     fun interpret(words: String): Interjection {
-        val s = words.replace(Regex("\\s+"), "").trimEnd('.', '!', '?')
+        val s = ordinary.replace(words," ").replace(Regex("\\s+"), "").trimEnd('.', '!', '?')
         return when {
             Regex("일시정지(?:해)?(?:줘|주세요)?").matches(s) -> Interjection.PAUSE
             Regex("멈춰|멈추|중단|그만|정지|취소|중지|스톱(?!워치)|하지마").containsMatchIn(s) -> Interjection.STOP

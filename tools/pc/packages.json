@@ -1,0 +1,157 @@
+{
+  "dbus": {
+    "version": "1.16.6",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/d/dbus/dbus_1.16.6_aarch64.deb",
+    "sha256": "7fdc2d7891b80504808e762e010aff221555f7e7b66ad89b3a19e56add490e1b"
+  },
+  "freerdp": {
+    "version": "3.35.1",
+    "source": "https://packages.termux.dev/apt/termux-x11/pool/main/f/freerdp/freerdp_3.35.1_aarch64.deb",
+    "sha256": "a36292651cab157371b91441ddc5185d5d410d0af5f22d7a869d9c7101d7a62a"
+  },
+  "libandroid-execinfo": {
+    "version": "0.1-3",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-execinfo/libandroid-execinfo_0.1-3_aarch64.deb",
+    "sha256": "725dd2c6da7fc96e860fcc928e18aa9fb0e85e0bdcaf4f8ce0f0654ca6860fc2"
+  },
+  "libandroid-glob": {
+    "version": "0.6-3",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-glob/libandroid-glob_0.6-3_aarch64.deb",
+    "sha256": "2276ae8adedf0db76c2f4ffc94cc4cceb2f4f5d78e021b54e2e046d1233e7826"
+  },
+  "libandroid-shmem": {
+    "version": "0.7",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-shmem/libandroid-shmem_0.7_aarch64.deb",
+    "sha256": "0da3a24d558b93c92bcf8d611e0826a99ff96e396b148e6cdf33b47c47c57ff6"
+  },
+  "libandroid-stub": {
+    "version": "30-6",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-stub/libandroid-stub_30-6_aarch64.deb",
+    "sha256": "71791f9f063cd3c3ab3748740fa6c3c255b84178236904801988f1d96b92674e"
+  },
+  "libandroid-support": {
+    "version": "29-1",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-support/libandroid-support_29-1_aarch64.deb",
+    "sha256": "f2f145d6135ad4843ac9670153be3e3944dc1e6f1736d46d2306c28f2b86f517"
+  },
+  "libc++": {
+    "version": "30",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/libc/libc++/libc++_30_aarch64.deb",
+    "sha256": "53d0b84a7ba7459024257cb94d5b136fe13ef858567f65a8064b35950799f2ca"
+  },
+  "libexpat": {
+    "version": "2.11.0",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/libe/libexpat/libexpat_2.11.0_aarch64.deb",
+    "sha256": "ac744cb7cd047997da4410ca11d356ca9c952aa474b14a0032414d5677e0fbf1"
+  },
+  "libflac": {
+    "version": "1.5.0-2",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/libf/libflac/libflac_1.5.0-2_aarch64.deb",
+    "sha256": "203424a76bffca317fdcff792d921e9a81321abf2143500cc303917dfb38f92f"
+  },
+  "libiconv": {
+    "version": "1.19.1",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/libi/libiconv/libiconv_1.19.1_aarch64.deb",
+    "sha256": "a1c6323eff4f660e16ae6f5832356444b3269c19a4f61146355a49e7c4be5ed1"
+  },
+  "libicu": {
+    "version": "79.1",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/libi/libicu/libicu_79.1_aarch64.deb",
+    "sha256": "83c980a010e957738e3567127801d66a1b9bd7e404a4fda98788048ee57d606c"
+  },
+  "libjpeg-turbo": {
+    "version": "3.2.2",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/libj/libjpeg-turbo/libjpeg-turbo_3.2.2_aarch64.deb",
+    "sha256": "a158c91d6dfc13d12a4168bf7bec95e57498ed39d74bbce2f94a207005d9ee41"
+  },
+  "libltdl": {
+    "version": "2.6.2",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/libl/libltdl/libltdl_2.6.2_aarch64.deb",
+    "sha256": "7b4643fe9d0ab42c0c3c8a1018640816bdb43d422f2268a5e4ea80675624f539"
+  },
+  "libmp3lame": {
+    "version": "4.1",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/libm/libmp3lame/libmp3lame_4.1_aarch64.deb",
+    "sha256": "a7d6c13c198f719d519e06e324436bea2f9d8dd4b3433e5acba1d8dfe744255d"
+  },
+  "libmpg123": {
+    "version": "1.33.7",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/libm/libmpg123/libmpg123_1.33.7_aarch64.deb",
+    "sha256": "883b104faae53820b2e758363300ccf99e28f627a263d766af61ae07b73b07b3"
+  },
+  "libogg": {
+    "version": "1.3.6-1",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/libo/libogg/libogg_1.3.6-1_aarch64.deb",
+    "sha256": "4f1700a532f251ad3600f44f88cd764f1f6b0542d3343391117944b47a92802d"
+  },
+  "libopus": {
+    "version": "1.6.1",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/libo/libopus/libopus_1.6.1_aarch64.deb",
+    "sha256": "005a9335ce0ec0f510bbe6e0229c901d6f920cc375fcda56461e96cef70f8ff0"
+  },
+  "libsndfile": {
+    "version": "1.2.2-3",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/libs/libsndfile/libsndfile_1.2.2-3_aarch64.deb",
+    "sha256": "1e1fb77b14ec26f3ff6ded069e9ec816ab7535ae5d074122c6727b0f59d8aff3"
+  },
+  "libsoxr": {
+    "version": "0.1.3-8",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/libs/libsoxr/libsoxr_0.1.3-8_aarch64.deb",
+    "sha256": "a1c5f66aae3b9900e9a492b43901b2b98586870c7905feb9f3c835cc9af464be"
+  },
+  "libusb": {
+    "version": "1.0.30",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/libu/libusb/libusb_1.0.30_aarch64.deb",
+    "sha256": "b8db930e478bf30e91a709da9ad2560b600a30ab2c0afd05d611b5d962a21b31"
+  },
+  "libvorbis": {
+    "version": "1.3.7-4",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/libv/libvorbis/libvorbis_1.3.7-4_aarch64.deb",
+    "sha256": "6bfd70c4b570b85594bd06116b75a6f8109ec58cbc123e938b630a6eefdedf4e"
+  },
+  "libx11": {
+    "version": "1.8.14",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/libx/libx11/libx11_1.8.14_aarch64.deb",
+    "sha256": "c5206ee9cc26a63985d110b57bc24f23c7c97505e6100c4d6a8547a1aeed5532"
+  },
+  "libxau": {
+    "version": "1.0.12-2",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/libx/libxau/libxau_1.0.12-2_aarch64.deb",
+    "sha256": "2d86bed61ce89dd8fdb55e565aede10155f2ce3adaccb61d5f1375aec3314083"
+  },
+  "libxcb": {
+    "version": "1.17.0-1",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/libx/libxcb/libxcb_1.17.0-1_aarch64.deb",
+    "sha256": "191c3642b6a8c754bc75b69b94a81858ecb5f18766dc085aff55559b8087ad34"
+  },
+  "libxdmcp": {
+    "version": "1.1.5-2",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/libx/libxdmcp/libxdmcp_1.1.5-2_aarch64.deb",
+    "sha256": "caea0cf5c0028af0840774094b8900ef7afffd8f9bbd7b1abfbe66851f0d6077"
+  },
+  "libxkbfile": {
+    "version": "1.2.0",
+    "source": "https://packages.termux.dev/apt/termux-x11/pool/main/libx/libxkbfile/libxkbfile_1.2.0_aarch64.deb",
+    "sha256": "2456caefcf93f5821f6c7c753eae50ea015864c948e678f3c8e2aec9c3c3dbd5"
+  },
+  "ndk-sysroot": {
+    "version": "30",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/n/ndk-sysroot/ndk-sysroot_30_aarch64.deb",
+    "sha256": "73502f9b04fce210c430c83bf9ae2b8e332ba5c319f3eb94a61ba5cef090f787"
+  },
+  "openssl": {
+    "version": "1:4.1.1",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/o/openssl/openssl_1:4.1.1_aarch64.deb",
+    "sha256": "7fc9cc8ce4e8212cabb70d782dbfdebffab1a42a5f9aee15b706be19e51a5368"
+  },
+  "pulseaudio": {
+    "version": "17.0-5",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/p/pulseaudio/pulseaudio_17.0-5_aarch64.deb",
+    "sha256": "4e110e32007fee5aaf67cfa2f35ae67c11ed53f45da857d0def426e2ca66f8c8"
+  },
+  "zlib": {
+    "version": "1.4",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/z/zlib/zlib_1.4_aarch64.deb",
+    "sha256": "e3027565ae50bcd8ba5113c988b589754ae192c9cc3e6afbe3e4ed7c06b2598e"
+  }
+}

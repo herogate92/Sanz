@@ -1,0 +1,37 @@
+// Opt-in ARM64 build. Never mix its Android permission or native dependencies into the offline build.
+layout.buildDirectory.set(file('build/pc'))
+android {
+    defaultConfig {
+        applicationIdSuffix '.pc'
+        versionCode 32
+        versionName '2.11.1'
+        versionNameSuffix '-pc'
+        ndk { abiFilters.clear(); abiFilters 'arm64-v8a' }
+    }
+    sourceSets {
+        test.java.srcDir 'src/pcTest/java'
+        main {
+            java.srcDir 'src/pc/java'
+            res.srcDir 'src/pc/res'
+            jniLibs.srcDir rootProject.file('.local/sanz-pc/jni')
+            assets.srcDir rootProject.file('.local/sanz-pc/assets')
+        }
+        release.manifest.srcFile 'src/pc/AndroidManifest.xml'
+        debug {
+            manifest.srcFile 'src/pcDebug/AndroidManifest.xml'
+            java.srcDir 'src/pcDebug/java'
+        }
+    }
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            keepDebugSymbols += ['**/*.so']
+        }
+    }
+}
+tasks.named('preBuild').configure {
+    doFirst {
+        if (!rootProject.file('.local/sanz-pc/jni/arm64-v8a/libsanzpc.so').isFile())
+            throw new GradleException('Prepare the ARM64 libraries with tools/pc/build.ps1 first.')
+    }
+}

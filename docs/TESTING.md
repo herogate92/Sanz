@@ -1,6 +1,30 @@
-# SANZ 2.14.0 · Test coverage and limits
+# SANZ 2.16.0-beta.3 · Test coverage and limits
 
 [English overview](../README.md) · [한국어 소개](../README.ko.md)
+
+## 2.16.0-beta.3 · Build 39
+
+공개 APK는 단위 테스트 445개를 통과했습니다. Android 16 가상 기기에서 2.14.0 위에 업데이트하고 내 공간, 브리핑, 작업 검토 화면을 확인했습니다. 실물 휴대폰의 음성 시험은 Kanana를 넣은 별도 빌드로 진행했으므로 공개 APK의 받아쓰기 성능을 뜻하지 않습니다.
+
+### Published APK
+
+- All 445 unit tests in 37 suites passed. Release lint reported zero errors and five warnings. The build checks covered the signature, launcher, ABIs, alignment and the unchanged list of three permissions. The SHA-256 is in the [release notes](https://github.com/herogate92/Sanz/releases/tag/v2.16.0-beta.3).
+- On an Android 16 x86_64 emulator, the APK updated 2.14.0 in place and kept the original install time. We created three spaces, set dates and times, completed two to-dos and opened the briefing. The to-dos were listed in due order. “뭐부터 할까?” returned the earliest one.
+- A calculator request opened the review screen without the screen helper. Nothing was executed.
+- Gemma, dictation, spoken replies and phone tasks were not run with this APK. The 2.15.0-beta.1 build passed 12 emulator scenarios with automatic approval on and 13 with it off. We did not repeat them for this version.
+
+### Local build with Kanana
+
+A Galaxy S24+ on Android 17 ran a separate ARM64 build that includes the Kanana speech model. The phone's own speaker played synthetic Korean speech to its microphone.
+
+| Input | Result |
+|---|---|
+| Clear question, two runs | Transcribed correctly and answered |
+| A short “음” or a tap, then a question about two seconds later | Kept listening and answered the question |
+| Question mixed with noise at the same level | Misheard. SANZ kept the text in the input box and asked for a check |
+| The same noisy question in voice conversation | Asked the user to repeat it and listened again |
+
+These were one or two runs per case. Human voices and spoken instructions during a phone task remain untested.
 
 ## 2.14.0 · Build 34
 

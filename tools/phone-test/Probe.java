@@ -85,6 +85,16 @@ public class Probe extends Instrumentation {
             ask("그럼 그거 열어 줘");
             await("시계 · 타이머",6);
             await("내 루틴에 저장됨",6);
+        } else if (op.equals("sensitive")) {
+            ask("나래톡에서 다운로드 눌러 줘");
+            await("조작 시작",12);
+            if (!current(false).contains(FIX)) throw new IllegalStateException("wrong review target");
+        } else if (op.equals("why")) {
+            ask("하늘은 왜 파랗게 보여?");
+            await("더 쉽게 설명해 줘",65);
+            String answer=current(false);
+            if (answer.contains("작업 검토") || answer.contains("조작 시작") || answer.contains("조작할 앱 선택"))
+                throw new IllegalStateException("explanation opened an app review");
         } else if (op.equals("topic")) {
             ask("오늘 뉴스 좀 알려 줘");
             tap(await("경제 쪽으로",5));
@@ -92,6 +102,21 @@ public class Probe extends Instrumentation {
             type("나래톡");
             tap(await(FIX,5)); // The search field also displays the query.
             await("오늘 경제 뉴스 검색해 줘",5);
+            if ("true".equals(options.getString("auto"))) {
+                tap(await("요청 보내기",5));
+                for(int k=0;k<60;k++) {
+                    if(current(false).contains("조작 시작")) throw new IllegalStateException("second approval after selection");
+                    AccessibilityNodeInfo focus=u.getRootInActiveWindow();
+                    if (focus!=null && FIX.equals(focus.getPackageName()) && current(true).contains("중지")) {
+                        pressOverlay("중지");
+                        note("selected target started immediately and stopped");
+                        note("PASS topic");
+                        return;
+                    }
+                    sleep(100);
+                }
+                throw new IllegalStateException("selected app not opened");
+            }
             tap(await("작업 확인",5));
             await("조작 시작",6);
             if (!current(false).contains(FIX)) throw new IllegalStateException("wrong target");
@@ -115,6 +140,7 @@ public class Probe extends Instrumentation {
         String op=options.getString("case","chat");
         boolean chat=op.equals("chat")||op.equals("cancel");
         boolean steer=op.equals("steer");
+        boolean dock=op.equals("dock");
         String goal=chat?"나래톡에서 나에게 안녕 보내 줘":op.equals("feed")||steer?"나래톡 실행해서 내 피드 보여 줘":"나래톡에서 가장 최근 뉴스 요약해 줘";
         if (op.equals("art")) goal="나래톡 작품 보관함에서 수채화 파란 등대의 전시 장소를 알려 줘";
         if (op.equals("files")) {
@@ -128,16 +154,48 @@ public class Probe extends Instrumentation {
         getContext().startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
             .setClassName(SANZ,SANZ+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         sleep(1100);
-        if (op.equals("timer") || op.equals("query") || op.equals("dialogue") || op.equals("topic")) {
+        if (op.equals("timer") || op.equals("query") || op.equals("dialogue") || op.equals("topic") ||
+            op.equals("why") || op.equals("sensitive")) {
             dialogue(op);
             return;
         }
         ask(goal);
-        AccessibilityNodeInfo start=await("조작 시작",65);
-        String proposal=current(false);
-        note(proposal);
-        if(!proposal.contains(target))throw new IllegalStateException("wrong app");
-        tap(start);
+        boolean automatic="true".equals(options.getString("auto"));
+        if (!automatic) {
+            AccessibilityNodeInfo start=await("조작 시작",65);
+            String proposal=current(false);
+            note(proposal);
+            if(!proposal.contains(target))throw new IllegalStateException("wrong app");
+            tap(start);
+        } else {
+            long deadline=SystemClock.elapsedRealtime()+65000;
+            while(SystemClock.elapsedRealtime()<deadline && !current(true).contains("중지")) {
+                if(current(false).contains("조작 시작"))throw new IllegalStateException("unexpected start review");
+                sleep(100);
+            }
+            if(!current(true).contains("중지"))throw new IllegalStateException("missing automatic start");
+            note("automatic start without approval tap");
+        }
+        if (dock) {
+            sleep(400);
+            if (!current(true).contains("작업 메뉴 펼치기")) throw new IllegalStateException("bar not compact");
+            pressOverlay("작업 메뉴 펼치기");
+            pressOverlay("일시정지");
+            if (!current(true).contains("계속")) throw new IllegalStateException("pause failed");
+            pressOverlay("작업 메뉴 접기");
+            if (!current(true).contains("중지") || current(true).contains("새 지시"))
+                throw new IllegalStateException("compact controls");
+            note("paused and folded");
+            sleep(3500);
+            pressOverlay("작업 메뉴 펼치기");
+            pressOverlay("계속");
+            pressOverlay("작업 메뉴 접기");
+            pressOverlay("중지");
+            sleep(500);
+            if (!current(true).trim().isEmpty()) throw new IllegalStateException("overlay left after stop");
+            note("PASS dock");
+            return;
+        }
         String old="";
         boolean typed=false, approved=false, changed=false;
         long launch=SystemClock.elapsedRealtime();
@@ -153,6 +211,10 @@ public class Probe extends Instrumentation {
                 old=state;
             }
             if (actual.contains("로컬 기록") && !approved) throw new IllegalStateException("premature send");
+            if (steer && !changed && now.contains("작업 메뉴 펼치기") && !now.contains("이어서 요청")) {
+                pressOverlay("작업 메뉴 펼치기");
+                continue;
+            }
             if (steer && !changed && now.contains("다음 동작 판단 중")) {
                 pressOverlay("새 지시");
                 note("steering before the first action");
@@ -164,6 +226,15 @@ public class Probe extends Instrumentation {
                 continue;
             }
             if(chat && !typed && now.contains("입력할 곳") && now.contains("입력할 글 안녕 취소") && actual.contains("나와의 채팅")){
+                if (automatic) {
+                    pressOverlay("접기");
+                    String folded=current(true);
+                    if (!folded.contains("펼치기") || folded.contains("입력할 글") || current(false).contains("안녕"))
+                        throw new IllegalStateException("card did not fold safely");
+                    pressOverlay("펼치기");
+                    if (!current(true).contains("입력할 글 안녕 취소")) throw new IllegalStateException("approval lost");
+                    note("folded and restored without input");
+                }
                 pressOverlay("입력"); typed=true;
             } else if(chat && typed && !approved && now.contains("전송할 글 안녕 취소") && actual.contains("안녕")){
                 if(op.equals("cancel")){

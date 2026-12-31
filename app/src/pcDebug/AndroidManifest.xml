@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <application android:label="샌즈 PC" tools:replace="android:label">
+        <activity android:name="kr.s25.hanmadi.pc.PcActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+    </application>
+    <instrumentation android:name="kr.s25.hanmadi.pc.PcProof" android:targetPackage="kr.s25.hanmadi.pc" />
+</manifest>

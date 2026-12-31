@@ -3,13 +3,16 @@ package kr.s25.hanmadi
 import android.animation.ValueAnimator
 import android.app.ActivityManager
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
+import android.graphics.RectF
 import android.graphics.Shader
 import android.os.Build
 import android.os.PowerManager
@@ -28,6 +31,36 @@ internal class OrbView(context: Context, private val motion: OrbMotion, private 
     constructor(context: Context) : this(context, OrbMotion())
 
     private val art = OrbArt(small)
+    // Recolour the complete drawing, including its ribbons and halo, even with motion disabled.
+    private val mint = Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = ColorMatrixColorFilter(floatArrayOf(
+        .88f, .04f, .08f, 0f, 0f,
+        .06f, .14f, .88f, 0f, 0f,
+        .08f, .46f, .46f, 0f, 0f,
+        0f, 0f, 0f, 1f, 0f
+    )) }
+    private val violet = Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = ColorMatrixColorFilter(floatArrayOf(
+        .38f, .06f, .56f, 0f, 0f,
+        .15f, .85f, 0f, 0f, 0f,
+        0f, 0f, 1f, 0f, 0f,
+        0f, 0f, 0f, 1f, 0f
+    )) }
+    private val signal = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val blue = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val bounds = RectF(-180f,-180f,180f,180f)
+    // Rasterize the artwork once. The meter, highlights and arcs remain live
+    // without tessellating the mesh and filtering a full-size layer per frame.
+    private val core by lazy(LazyThreadSafetyMode.NONE) {
+        val side = if (small) 144 else 448
+        Bitmap.createBitmap(side,side,Bitmap.Config.ARGB_8888).also { bitmap ->
+            val c = Canvas(bitmap)
+            c.translate(side*.5f,side*.5f)
+            c.scale(side/360f,side/360f)
+            art.draw(c,OrbMotion())
+        }
+    }
     private val power = context.getSystemService(PowerManager::class.java)
     private var nextPowerCheck = 0L
     private var frameDelay = 0L
@@ -79,7 +112,12 @@ internal class OrbView(context: Context, private val motion: OrbMotion, private 
         canvas.translate(width * .5f, height * .5f)
         val scale = minOf(width, height) / 360f
         canvas.scale(scale, scale)
-        art.draw(canvas, motion)
+        when (motion.mode) {
+            OrbMotion.Mode.LISTENING -> drawActive(canvas,mint)
+            OrbMotion.Mode.TRANSCRIBING -> drawActive(canvas,violet)
+            OrbMotion.Mode.THINKING -> drawActive(canvas,blue)
+            else -> art.draw(canvas,motion)
+        }
         canvas.restoreToCount(saved)
         removeCallbacks(next)
         if (running) {
@@ -91,6 +129,51 @@ internal class OrbView(context: Context, private val motion: OrbMotion, private 
             }
             // Account for drawing time instead of adding it to each frame period.
             postOnAnimationDelayed(next, (frameDelay - (SystemClock.uptimeMillis()-now)).coerceAtLeast(0L))
+        }
+    }
+
+    private fun drawActive(canvas: Canvas, tone: Paint) {
+        val t = motion.phase.toFloat()
+        val zoom = 1f + .025f*sin(1.47f*t) + .05f*motion.listening + .105f*motion.level
+        val saved = canvas.save()
+        canvas.translate(0f,3.4f*sin(.93f*t))
+        canvas.scale(zoom,zoom)
+        canvas.rotate(8f*sin(.84f*t))
+        canvas.drawBitmap(core,null,bounds,tone)
+        signal.color = 0xB2D2FFFF.toInt()
+        signal.strokeWidth = if (small) 4f else 1.6f
+        canvas.drawArc(-98f,-98f,98f,98f,t*68f,24f,false,signal)
+        canvas.restoreToCount(saved)
+        if (tone !== blue) drawVoiceSignal(canvas)
+    }
+
+    private fun drawVoiceSignal(canvas: Canvas) {
+        val t = motion.phase.toFloat()
+        if (motion.mode == OrbMotion.Mode.TRANSCRIBING) {
+            signal.color = 0xFFD5BAFF.toInt()
+            signal.strokeWidth = if (small) 6f else 3f
+            for (i in 0..2) canvas.drawArc(-117f,-117f,117f,117f,t*110f+i*120f,65f,false,signal)
+            return
+        }
+        val level = motion.level
+        signal.color = 0xFF69FFDB.toInt()
+        signal.strokeWidth = if (small) 5f else 1.8f + 1.4f*level
+        for (i in 0..1) {
+            val p = (.56f*t + i*.5f) % 1f
+            signal.alpha = ((1f-p)*(135f+110f*level)).toInt()
+            canvas.drawCircle(0f,0f,110f+36f*p+13f*level,signal)
+        }
+        if (small) return
+        // A low, steady trace at rest. Only the actual microphone samples raise the bars.
+        for (i in -3..3) {
+            val x = i*11f
+            val amplitude = 4f + (1f-abs(i)*.17f)*(7f + level*(19f+11f*cos(t*9f-i*1.7f)))
+            signal.color = 0x88065355.toInt()
+            signal.strokeWidth = 8f
+            canvas.drawLine(x,-amplitude,x,amplitude,signal)
+            signal.color = Color.WHITE
+            signal.strokeWidth = 5f
+            canvas.drawLine(x,-amplitude,x,amplitude,signal)
         }
     }
 }

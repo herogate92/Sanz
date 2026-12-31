@@ -19,7 +19,9 @@ class PhoneInputActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val session = GuideService.phoneInput(id) ?: return finish()
         with(Panel(this)) {
-            status = text("화면을 그대로 두고 이어서 요청하세요.")
+            status = text(if (getSharedPreferences("options",MODE_PRIVATE).getBoolean(AutoApproval.KEY,false))
+                "자동 승인 중 · 말로 지시하면 이 앱에서 바로 이어서 실행해요."
+                else "화면을 그대로 두고 이어서 요청하세요.")
             input = entry("다음 지시를 입력하세요",Planner.MAX_INPUT)
             body.put(text("${session.task.app.title} · 새 지시",18,dark,true))
             body.put(status,10)
@@ -28,7 +30,8 @@ class PhoneInputActivity : Activity() {
                 put(button("말하기",mint,dark) { listen() },weight=1f)
                 put(button("계속하기","#2055D9",white) {
                     val request = input.text.toString().trim()
-                    if (!PhoneTools.valid(request)) input.error = "짧고 구체적으로 입력해 주세요."
+                    if (QuestionIntent.isQuestion(request)) input.error = "질문은 샌즈 대화창에서 해 주세요. 여기에는 다음 동작을 입력하세요."
+                    else if (!PhoneTools.valid(request)) input.error = "짧고 구체적으로 입력해 주세요."
                     else {
                         GuideService.phoneInput(this@PhoneInputActivity.id)?.steer(request)
                         finish()
@@ -43,9 +46,17 @@ class PhoneInputActivity : Activity() {
         }
         voice = KoreanVoice(this,{ text, message ->
             if (text != null) {
+                val current = GuideService.phoneInput(id)
+                if (!voice.doubtful && hasWindowFocus() && !isFinishing && input.text.isBlank() &&
+                    current?.canContinueByVoice(id,text) == true) {
+                    current.steer(text)
+                    finish()
+                    return@KoreanVoice
+                }
                 input.setText(text)
                 input.setSelection(text.length)
-                status.text = "받아쓴 내용을 확인하고 계속하기를 누르세요."
+                status.text = if (QuestionIntent.isQuestion(text)) "질문으로 들려서 실행을 보류했어요. 다음 동작을 말해 주세요."
+                    else "받아쓴 내용을 확인하고 계속하기를 누르세요."
             } else status.text = message
         })
         window.setLayout((resources.displayMetrics.widthPixels * .94).toInt(),-2)

@@ -1,5 +1,9 @@
 package kr.s25.hanmadi
 
+import android.content.ComponentCallbacks2
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.ConversationConfig
@@ -13,18 +17,35 @@ import java.io.InputStream
 import java.security.MessageDigest
 import java.util.concurrent.Executors
 
-/** No bundled weights and no downloader. All model IO and native calls share one worker. */
+/** Decides when an unused engine may be dropped. Holds no engine, so the timing can be tested. */
+internal class IdleLease(private val limit: Long, private val urgentLimit: Long) {
+    private var last = 0L
+    private var urgent = false
+    @Synchronized fun used(now: Long) { last=now; urgent=false }
+    /** The system is short of memory. Skip the usual grace period until the next use. */
+    @Synchronized fun press() { urgent=true }
+    /** [held] means that a task or the visible home screen may need the engine at any moment. */
+    @Synchronized fun expired(now: Long, held: Boolean): Boolean {
+        if (held) last=now
+        return now-last >= if (urgent) urgentLimit else limit
+    }
+}
+
+/** Gemma initialization, inference and fallback dictation stay on one worker. */
 object LocalModel {
     const val FILE = "gemma-4-E2B-it.litertlm"
     const val SHA256 = "3bbd6af6e175fec302cf1a0ebbbf13a0dd15a446215e20abec980042d9f27415"
     val worker = Executors.newSingleThreadExecutor()
     private var engine: Engine? = null
     private var active = ""
-    private var loaded: RuntimeKey? = null
+    @Volatile private var loaded: RuntimeKey? = null
+    private var firstTurnReady = false
     // A model prepared for microphone input and screenshots can also handle text
-    // or screenshots alone. Never reuse it for a different file, backend or thread count.
+    // or screenshots alone, and app control's extra threads suit every other caller.
+    // Never reuse it for a different file or backend, or with fewer threads than requested.
     internal data class RuntimeKey(val path:String, val gpu:Boolean, val parallel:Boolean, val vision:Boolean, val audio:Boolean) {
-        fun supports(next:RuntimeKey) = path==next.path && gpu==next.gpu && parallel==next.parallel &&
+        fun forText(modelPath: String, useGpu: Boolean) = takeIf { path==modelPath && gpu==useGpu }
+        fun supports(next:RuntimeKey) = path==next.path && gpu==next.gpu && (parallel || !next.parallel) &&
             (!next.vision || vision) && (!next.audio || audio)
     }
     class Job {
@@ -37,10 +58,32 @@ object LocalModel {
         }
     }
     private val canceller = Executors.newSingleThreadExecutor()
+    private val lease = IdleLease(limit=180_000L,urgentLimit=20_000L)
+    private const val IDLE_CHECK = 15_000L
+    private val main by lazy { Handler(Looper.getMainLooper()) }
+    // The accessibility connection keeps this process alive after the user leaves, so nothing
+    // else would return the weights to the system. Runs only while an engine is loaded.
+    private val expire = object : Runnable {
+        override fun run() {
+            if (loaded==null) return
+            if (lease.expired(SystemClock.elapsedRealtime(),MainActivity.visible || GuideService.working()))
+                // A request queued ahead of this one renews the lease. Check again on the worker.
+                worker.execute { if (lease.expired(SystemClock.elapsedRealtime(),false)) release() }
+            main.postDelayed(this,IDLE_CHECK)
+        }
+    }
+
+    /** Forward onTrimMemory. A running task and the visible home screen still keep the engine. */
+    fun trim(level: Int) { if (urgent(level)) lease.press() }
+    @Suppress("DEPRECATION")
+    internal fun urgent(level: Int) = level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+        level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
     private val times = mutableMapOf<String, Latencies>()
     @Volatile var stats = "추론 기록 없음"
         private set
-    data class Output(val code: String, val backend: String, val loadMs: Long, val generationMs: Long)
+    /** [confidence] is the mean log probability of a transcript, when the recognizer reports one. */
+    data class Output(val code: String, val backend: String, val loadMs: Long, val generationMs: Long,
+                      val confidence: Float? = null)
 
     data class Result(val plan: Plan?, val backend: String, val loadMs: Long, val generationMs: Long)
 
@@ -80,7 +123,8 @@ object LocalModel {
         val kind = (if (useGpu) "GPU" else if (parallel) "CPU 4" else "CPU") +
             (if (vision) " + 이미지" else "") + (if (audio) " + 음성" else "")
         val key=RuntimeKey(file.absolutePath,useGpu,parallel,vision,audio)
-        engine?.let { if (loaded==key || appControl && loaded?.supports(key)==true) return it }
+        lease.used(SystemClock.elapsedRealtime())
+        engine?.let { if (loaded?.supports(key)==true) return it }
         release()
         Engine.setNativeMinLogSeverity(com.google.ai.edge.litertlm.LogSeverity.WARNING)
         val instance = Engine(EngineConfig(
@@ -101,6 +145,9 @@ object LocalModel {
         engine = instance
         loaded = key
         active = kind
+        lease.used(SystemClock.elapsedRealtime())
+        main.removeCallbacks(expire)
+        main.postDelayed(expire,IDLE_CHECK)
         return instance
     }
 
@@ -111,13 +158,35 @@ object LocalModel {
     }
 
     /** Overlap engine initialization with app launch. Only the inference job may read a screenshot. */
-    fun prepareControl(file: File, cache: File, gpu: Boolean, withAudio: Boolean = false) {
-        worker.execute { runCatching { open(file,cache,gpu,vision=true,audio=withAudio,appControl=true) } }
+    fun prepareControl(file: File, cache: File, gpu: Boolean, withAudio: Boolean = false,
+                       owner: Job? = null, prime: Boolean = false) {
+        worker.execute {
+            if (owner?.cancelled == true) return@execute
+            runCatching {
+                val runtime=open(file,cache,gpu,vision=true,audio=withAudio,appControl=true)
+                // The first GPU decode has a one-off setup cost. Use no microphone,
+                // screen or user text and keep this out of user inference metrics.
+                if (prime && gpu && !firstTurnReady) {
+                    runtime.createConversation(ConversationConfig(maxOutputToken=1)).use {
+                        it.sendMessage("1")
+                    }
+                    firstTurnReady=true
+                }
+            }
+        }
     }
 
     fun classify(file: File, cache: File, input: String, useGpu: Boolean, job: Job): Result {
         val out = infer(file, cache, Planner.prompt(input), useGpu, null, job)
         return Result(Planner.decode(input, out.code), out.backend, out.loadMs, out.generationMs)
+    }
+
+    /** A fresh, text-only conversation can use the exact runtime just used for
+     * transcription or routing. Never retain a conversation or its messages. */
+    internal fun chat(file: File, cache: File, prompt: String, useGpu: Boolean, job: Job): Output {
+        val warm = loaded?.forText(file.absolutePath,useGpu)
+        return infer(file,cache,prompt,useGpu,null,job,maxTokens=180,
+            visionReady=warm?.vision==true, voiceReady=warm?.audio==true, appControl=warm?.parallel==true)
     }
 
     fun infer(file: File, cache: File, prompt: String, useGpu: Boolean, image: ByteArray?, job: Job, audio: ByteArray? = null,
@@ -153,10 +222,12 @@ object LocalModel {
                 response.contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }
             } finally {
                 job.conversation = null
+                lease.used(SystemClock.elapsedRealtime())
             }
         }
         check(!job.cancelled)
         val ms = (System.nanoTime() - ready) / 1_000_000
+        firstTurnReady=true
         val meter = times.getOrPut(active) { Latencies() }
         meter.add(ms)
         stats = "$active  ·  ${meter.summary()}"
@@ -164,10 +235,12 @@ object LocalModel {
     }
 
     fun release() {
-        val old = engine
+        val old = engine ?: return
+        main.removeCallbacks(expire)
         engine = null
         loaded = null
+        firstTurnReady = false
         active = ""
-        old?.close()
+        old.close()
     }
 }

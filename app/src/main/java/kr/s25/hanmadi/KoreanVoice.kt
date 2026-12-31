@@ -12,16 +12,22 @@ import android.speech.SpeechRecognizer
 /** Fail closed. Never fall back to the default network-capable speech recognizer. */
 class KoreanVoice(private val context: Context, private val report: (String?, String) -> Unit,
     private val beginning: () -> Unit = {}, private val partial: (String) -> Unit = {},
-    private val level: ((Float) -> Unit)? = null, private val transcribing: (() -> Unit)? = null) {
+    private val level: ((Float) -> Unit)? = null, private val transcribing: (() -> Unit)? = null,
+    private val caption: ((String) -> Unit)? = null) {
     private var recognizer: SpeechRecognizer? = null
     private val handler = Handler(Looper.getMainLooper())
     private var capture: VoiceCapture? = null
     val active get() = recognizer != null || capture != null
+    /** Valid while [report] runs. The words may be wrong, so do not act on them unasked. */
+    var doubtful = false
+        private set
 
     fun start(duration: Long = 12_000L, overPlayback: Boolean = false) {
         stop()
+        doubtful = false
         if (VoiceCapture.enabled(context)) {
-            val session = VoiceCapture(context, beginning, level, transcribing) { text, message ->
+            val session = VoiceCapture(context, beginning, level, transcribing, caption) { text, message ->
+                doubtful = capture?.doubtful == true
                 capture = null
                 report(text, message)
             }
@@ -55,7 +61,7 @@ class KoreanVoice(private val context: Context, private val report: (String?, St
                 }
                 override fun onPartialResults(partialResults: Bundle?) {
                     if (recognizer === current) partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        ?.firstOrNull()?.let(partial)
+                        ?.firstOrNull()?.let { partial(it); caption?.invoke(it) }
                 }
                 override fun onEvent(eventType: Int, params: Bundle?) {}
                 override fun onError(error: Int) {

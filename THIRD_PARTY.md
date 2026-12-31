@@ -1,6 +1,6 @@
 # Third-party components · 외부 구성요소
 
-SANZ uses [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) for on-device inference, AndroidX for Android integration and Kotlin for the app. The table lists dependencies from the Gradle release runtime report for SANZ 2.11.0, including metadata and compatibility artifacts.
+SANZ uses [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) for on-device inference, AndroidX for Android integration and Kotlin for the app. The table lists dependencies from the Gradle release runtime report for SANZ 2.11.0. The direct dependencies are unchanged in 2.16.0-beta.3. The list includes metadata and compatibility artifacts.
 
 샌즈 2.11.0 빌드에 사용한 외부 구성요소를 기록했습니다. 목록에는 호환성 및 의존성 관리용 항목도 있습니다. 각 프로젝트의 저작권과 라이선스는 원 배포처에서 확인할 수 있습니다.
 
@@ -26,6 +26,13 @@ SANZ uses [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) for on-device
 | `org.jetbrains.kotlin` | `kotlin-reflect`, `kotlin-stdlib` | 2.4.0 |
 | `org.jetbrains` | `annotations` | 23.0.0 |
 | `org.jspecify` | `jspecify` | 1.0.0 |
+
+## Optional local builds · 직접 만드는 빌드
+
+The published APK contains none of these components. 공개 APK에는 아래 구성요소가 들어 있지 않습니다.
+
+- [Kanana speech build](tools/kanana/README.ko.md) · Powered by Kanana. Kanana model weights under the Kanana Open License Agreement, [llama.cpp](https://github.com/ggml-org/llama.cpp) and [ONNX Runtime](https://github.com/microsoft/onnxruntime)
+- [PC control experiment](docs/pc-control/README.ko.md) · [FreeRDP](https://github.com/FreeRDP/FreeRDP) and the packages listed in [packages.json](tools/pc/packages.json)
 
 ## Sources and notices
 

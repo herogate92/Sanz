@@ -11,7 +11,8 @@ import java.util.Locale
 object Launchers {
     @Suppress("DEPRECATION")
     private fun entries(c: Context, pkg: String? = null): List<LauncherApp> {
-        val pm = c.packageManager
+        // Use the same resource context for catalog scans, approval and retries.
+        val pm = c.applicationContext.packageManager
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg)
         return pm.queryIntentActivities(intent, 0).mapNotNull { info ->
             val activity = info.activityInfo ?: return@mapNotNull null
@@ -21,7 +22,18 @@ object Launchers {
             val title = runCatching { info.loadLabel(pm).toString() }.getOrNull()
                 ?.filterNot { it.isISOControl() || it.category == CharCategory.FORMAT }
                 ?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-            LauncherApp(title, activity.packageName, activity.name)
+            val app = activity.applicationInfo
+            val label = when {
+                info.nonLocalizedLabel != null || (info.resolvePackageName != null &&
+                    info.resolvePackageName != activity.packageName) -> 0
+                info.labelRes != 0 -> info.labelRes
+                activity.nonLocalizedLabel != null -> 0
+                activity.labelRes != 0 -> activity.labelRes
+                app.nonLocalizedLabel != null -> 0
+                else -> app.labelRes
+            }
+            LauncherApp(title, activity.packageName, activity.name,
+                LauncherApp.LabelSource(app.uid,app.sourceDir.orEmpty(),label))
         }
     }
 
@@ -41,8 +53,8 @@ object Launchers {
 
     fun intent(c: Context, dest: OpenTarget): Intent? {
         if (dest is LauncherApp) {
-            // Bind approval to the same label and exported launcher, even after an app update.
-            if (dest !in entries(c, dest.pkg)) return null
+            // Re-query export and permission checks even if the catalog is still warm.
+            if (entries(c,dest.pkg).none(dest::matchesForLaunch)) return null
             return Intent.makeMainActivity(ComponentName(dest.pkg, dest.activity))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         }

@@ -1,0 +1,29 @@
+// Only private ARM64 builds package the speech assets. No model downloads at runtime.
+def pack = rootProject.file(providers.gradleProperty('kananaDir').get())
+def required = ['assets/kanana/K.gguf','assets/kanana/audio.onnx','assets/kanana/filters.f32',
+                'assets/notices/Notice.txt','assets/notices/Kanana-LICENSE.txt',
+                'assets/notices/llama-LICENSE.txt','assets/notices/onnxruntime-LICENSE.txt',
+                'assets/notices/onnxruntime-ThirdPartyNotices.txt',
+                'jniLibs/arm64-v8a/libsanz_kanana.so','jniLibs/arm64-v8a/libonnxruntime.so',
+                'jniLibs/arm64-v8a/libllama.so','jniLibs/arm64-v8a/libggml.so','jniLibs/arm64-v8a/libggml-base.so']
+required.each { if (!new File(pack,it).isFile()) throw new GradleException("Missing Kanana component: $it") }
+if (providers.gradleProperty('sanzPc').isPresent()) throw new GradleException('Use the offline app for Kanana')
+layout.buildDirectory.set(file('build/kanana'))
+android {
+    defaultConfig {
+        ndk { abiFilters.clear(); abiFilters 'arm64-v8a' }
+        testInstrumentationRunner 'kr.s25.hanmadi.HybridProbe'
+    }
+    testBuildType 'release'
+    sourceSets {
+        main {
+            jniLibs.srcDir new File(pack,'jniLibs')
+            assets.srcDir new File(pack,'assets')
+        }
+        androidTest {
+            java.srcDir 'src/kananaTest/java'
+            assets.srcDir new File(pack,'testAssets')
+        }
+    }
+    androidResources { noCompress += ['gguf','onnx','f32'] }
+}

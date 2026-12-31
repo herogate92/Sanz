@@ -6,7 +6,7 @@ import kotlin.math.roundToInt
 
 /** Shared by the large orb and the chat header. All state changes happen on the UI thread. */
 internal class OrbMotion {
-    enum class Mode { IDLE, LISTENING, THINKING, SPEAKING }
+    enum class Mode { IDLE, LISTENING, TRANSCRIBING, THINKING, SPEAKING }
 
     var mode = Mode.IDLE
         set(value) {
@@ -40,7 +40,7 @@ internal class OrbMotion {
         val dt = seconds.coerceIn(0f, .08f)
         val mix = 1f - exp(-7f * dt)
         listening += ((if (mode == Mode.LISTENING) 1f else 0f) - listening) * mix
-        thinking += ((if (mode == Mode.THINKING) 1f else 0f) - thinking) * mix
+        thinking += ((if (mode == Mode.THINKING || mode == Mode.TRANSCRIBING) 1f else 0f) - thinking) * mix
         speaking += ((if (mode == Mode.SPEAKING) 1f else 0f) - speaking) * mix
         level += (peak - level) * (1f - exp(-dt * if (peak > level) 28f else 7f))
         peak *= exp(-dt * 12f)
@@ -51,8 +51,11 @@ internal class OrbMotion {
         // Aim for a whole number of display refreshes per draw. Post halfway
         // between the last unwanted vsync and the target to allow for jitter.
         fun frameDelayMs(mode: Mode, hz: Float, constrained: Boolean): Long {
-            val idle = mode == Mode.IDLE
-            val fps = if (constrained) (if (idle) 15 else 30) else (if (idle) 30 else 60)
+            // Keep the live meter responsive and leave more time for model inference.
+            val fps = when (mode) {
+                Mode.TRANSCRIBING, Mode.THINKING -> if (constrained) 10 else 15
+                Mode.IDLE, Mode.LISTENING, Mode.SPEAKING -> if (constrained) 15 else 30
+            }
             val refresh = hz.takeIf { it in 24f..360f } ?: 60f
             val frames = (refresh / fps).roundToInt()
             return if (frames <= 1) 0L else ((frames - .5f) * 1000 / refresh).toLong()

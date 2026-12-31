@@ -28,6 +28,8 @@ keystore.properties
 signing.properties
 google-services.json
 *.log
+*.msrcIncident
+*.sanzpc
 
 # Local artwork, drafts and distribution bundles
 /brand/archive/
@@ -47,3 +49,6 @@ google-services.json
 !/docs/coach.png
 !/docs/coach-clock.png
 !/docs/coach-next.png
+
+# Files attached to coding assistants
+/.codex-attachments/

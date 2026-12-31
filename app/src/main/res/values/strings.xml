@@ -1,6 +1,7 @@
 <resources>
     <string name="calculator_title">SANZ　·　내장 계산기</string>
     <string name="app_name">샌즈</string>
+    <string name="voice_caption">듣는 중 · %1$s</string>
     <string name="access_name">샌즈 · 화면 도우미</string>
     <string name="phone_planning">Gemma가 요청과 설치된 앱을 확인하고 있어요.</string>
     <string name="access_description">승인한 앱의 창 이미지와 버튼 정보를 기기에서 읽고 탭, 입력, 검색, 스크롤, 뒤로 가기를 수행합니다. 폰 조작은 최대 5분간 진행하며 앱 전환, 일반 입력, 메시지 전송, 앱 설치, 화면 위치를 이용한 탭과 밀기 전에 따로 확인합니다. 검색어는 대상 앱에 전달됩니다. 전체 요약에서는 글을 연 뒤 최대 10분간 본문을 읽습니다. 화면 동행은 선택한 창을 최대 90초간 읽고 설명합니다. 작업 막대에서 언제든 중지할 수 있습니다.</string>

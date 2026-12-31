@@ -1,7 +1,22 @@
 package kr.s25.hanmadi
 
 /** Identity is the launcher component, including aliases that share a package. */
-data class LauncherApp(override val title: String, val pkg: String, val activity: String) : OpenTarget {
+data class LauncherApp @JvmOverloads constructor(
+    override val title: String, val pkg: String, val activity: String,
+    internal val source: LabelSource? = null
+) : OpenTarget {
+    // Only populated by the package manager. A translated string may change
+    // between discovery and launch without changing the installed launcher.
+    data class LabelSource(val uid: Int, val apk: String, val resource: Int)
+
+    internal fun matchesForLaunch(current: LauncherApp): Boolean {
+        if (pkg != current.pkg || activity != current.activity || source != current.source) return false
+        if (title == current.title) return true
+        val label = source ?: return false
+        return label.resource != 0 && label.apk.isNotBlank() && label.uid >= 0 &&
+            AppMission.eligible(this) && AppMission.eligible(current)
+    }
+
     override val apps = listOf(pkg)
     override val description get() = "$title 열기 · $pkg\n앱 안에서 누르거나 입력하지 않아요."
 }
@@ -29,6 +44,23 @@ class AppCatalog(entries: List<LauncherApp>) {
 
     internal fun named(label: String) = entries.filter { key(label) in names.getValue(it) }
 
+    /** Automatic execution requires a complete name at the start, not a substring in the goal. */
+    internal fun addressed(request: String, app: LauncherApp): Boolean {
+        val line = request.trim().lowercase()
+        val compact = key(line)
+        return names[app].orEmpty().any { name ->
+            if (name.length < 2 || !compact.startsWith(name)) return@any false
+            val tail = line.afterName(name.length)
+            tail.firstOrNull()?.isWhitespace() == true || appSuffix.containsMatchIn(key(tail))
+        }
+    }
+
+    private fun String.afterName(length: Int): String {
+        var count = 0
+        for (i in indices) if (!this[i].isWhitespace() && ++count == length) return substring(i + 1)
+        return ""
+    }
+
     fun matches(compact: String): List<LauncherApp> {
         val raw = open.matchEntire(compact)?.groupValues?.get(1) ?: return emptyList()
         if (invalid.containsMatchIn(raw)) return emptyList()
@@ -52,6 +84,7 @@ class AppCatalog(entries: List<LauncherApp>) {
 
     companion object {
         private fun key(text: String) = text.lowercase().filterNot(Char::isWhitespace)
+        private val appSuffix = Regex("^(?:앱|어플)?(?:에서|으로|로|을|를|열|켜|실행|들어가|보여|검색|찾아)")
         private val open = Regex("(.+?)(?:열어|열기|켜|켜기|실행(?:해|시켜|하기)?|띄워|보여|들어가)(?:줘|주세요|줄래요?|봐|봐줘)?")
         private val particle = Regex("(?:을|를)?(?:좀)?$")
         private val suffix = Regex("(?:어플리케이션|애플리케이션|어플|앱)$")
@@ -85,7 +118,7 @@ class AppCatalog(entries: List<LauncherApp>) {
             "com.spotify.music" to listOf("스포티파이", "spotify"),
             "com.netflix.mediaclient" to listOf("넷플릭스", "netflix"),
             "com.openai.chatgpt" to listOf("챗지피티", "챗gpt", "chatgpt")
-        )
+        ) + Routes.clocks.associateWith { listOf("시계","clock") }
         val EMPTY = AppCatalog(emptyList())
     }
 }

@@ -1,0 +1,4 @@
+round,button_1,button_2,button_3,gemma_index,windows_click_index,cursor_x,cursor_y,pc_generated,gemma_digits,keys_received,field_value,focused_keydowns,load_ms,choose_ms,read_ms,click_to_text_ms
+1,SUN,CAT,BUS,1,1,1792,1040,7164,7164,7164,7164,4,4013,7063,5869,6997
+2,BUS,SUN,CAT,2,2,2070,1040,1005,1005,1005,1005,4,0,5698,5887,7083
+3,CAT,BUS,SUN,3,3,2348,1040,3571,3571,3571,3571,4,0,5922,6264,7425

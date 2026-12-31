@@ -47,12 +47,17 @@ object Planner {
         }
     }
     private val openRule = Regex("(계산기|디스플레이|화면밝기|와이파이|wi-?fi)(?:설정)?(?:화면)?(?:을|를)?(?:열어|켜|실행해|보여)(?:줘|주세요)?")
-    private val excluded = Regex("취소|정지|잠깐|그만|중단|멈춰|말고|말아|마세요|하지마|지마|싫어|안해|말자|말라고|말구|아니|멈추|중지|결제|송금|비밀번호|인증번호|전송|삭제|보내|구매|초기화|설치|계좌")
+    // Matched on words with their spaces. "지마켓", "불안해", "집중 지원" and "정말 고마워" only
+    // contain the letters of a refusal and must stay ordinary requests.
+    private val excluded = Regex("취소(?!선)|정지(?!용|원)|잠깐|그만(?!큼|한)|중단|멈춰|(?<!정)말고|말아|마세요|하지 ?마|" +
+        "지 ?마(?:라고?|요|시오|십시오)?(?![가-힣])|싫어|(?<![미불편평위동보제방대초답])안 ?해|말자|말라고|말구|아니(?!메)|멈추|(?<!집)중지|" +
+        "결제|송금|비밀 ?번호|인증 ?번호|전송|삭제|보내|구매|초기화|설치(?!된)|계좌")
+    private val spaces = Regex("\\s+")
     internal fun compact(input: String) = input.lowercase().filterNot(Char::isWhitespace).trimEnd('.', '?', '!')
     fun allowed(input: String): Boolean {
         if (input.length !in 1..MAX_INPUT || input.isBlank() || input.any { it.isISOControl() }) return false
-        val value = compact(input)
-        return value.isNotEmpty() && !excluded.containsMatchIn(value)
+        val words = ControlRisk.joinSyllables(spaces.replace(input.lowercase()," ").trim())
+        return compact(input).isNotEmpty() && !excluded.containsMatchIn(words)
     }
 
     fun example(input: String, apps: AppCatalog = AppCatalog.EMPTY): Plan? {
@@ -83,6 +88,11 @@ object Planner {
             Code:
         """.trimIndent()
     }
+
+    // Use the decoder's own checks. Any eligible digit also requires a calculator
+    // reference, so CALC covers those inputs without guessing a digit.
+    private val targets = listOf("TIMER","WATCH","CALC","DISPLAY","WIFI")
+    internal fun canPropose(input: String) = targets.any { decode(input,it) != null }
 
     /** Do not extract a valid substring from prose, JSON, a prompt echo, or multiple actions. */
     fun decode(input: String, answer: String): Plan? {

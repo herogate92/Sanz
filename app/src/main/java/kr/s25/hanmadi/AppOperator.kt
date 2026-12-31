@@ -19,6 +19,7 @@ class AppOperator(
     private val handler = Handler(Looper.getMainLooper())
     private fun now() = SystemClock.elapsedRealtime()
     private val started = now()
+    private val duration = ActionDuration(started)
     private var lease = Lease(started)
     private var navigationActions: Int? = null
     private var ranking = false
@@ -417,12 +418,14 @@ class AppOperator(
             if (current == null || !current.sameTarget(frozen) || !unlocked() || !lease.live(now()))
                 return finish("멈춘 동안 화면이 달라졌어요. 다시 요청하세요.")
             lease.resume()
+            duration.resume(now())
             stable = null
             due = now()+550
             deadline = now()+6_000
             update("화면 다시 확인 중")
         } else {
             lease.pause()
+            duration.pause(now())
             thinkingSince = null
             job?.cancel()
             job = null
@@ -433,6 +436,7 @@ class AppOperator(
 
     fun finish(reason: String, summary: ArticleSummary? = null) {
         if (ended) return
+        val elapsed = duration.label(now())
         ended = true
         lease.end()
         handler.removeCallbacks(tick)
@@ -440,7 +444,7 @@ class AppOperator(
         job = null
         bar.close()
         val actions = (navigationActions ?: 0) + lease.sent
-        closed("$reason  ·  ${actions}회 조작  ·  ${(now() - started) / 1000}초",summary)
+        closed("$reason  ·  ${actions}회 조작  ·  $elapsed",summary)
         if (summary == null) Toast.makeText(host,reason,Toast.LENGTH_LONG).show()
     }
 }

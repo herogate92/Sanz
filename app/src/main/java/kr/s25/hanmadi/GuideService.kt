@@ -30,6 +30,8 @@ class GuideService : AccessibilityService() {
         private var feedback: String? = null
         private fun now() = SystemClock.elapsedRealtime()
         fun available() = bound != null
+        /** A task on screen may ask the model at any moment, even while it waits for the user. */
+        fun working() = bound?.occupied() == true
         fun takeFeedback() = feedback.also { feedback = null }
         fun takeSummary() = bound?.let { service ->
             service.pendingSummary?.takeIf { now() < service.summaryExpiresAt }.also { service.clearSummary() }
@@ -46,7 +48,7 @@ class GuideService : AccessibilityService() {
             val service = bound ?: return "화면 도우미 연결이 필요해요."
             if (service.occupied()) return "먼저 진행 중인 작업을 중지하세요."
             if (android.os.Build.VERSION.SDK_INT < 34 || !File(host.noBackupFilesDir,LocalModel.FILE).isFile ||
-                !AppMission.eligible(task.app) || task.app !in catalog.entries || !PhoneTools.valid(task.request))
+                !AppMission.eligible(task.app) || task.app !in catalog.entries || !PhoneTools.validAction(task.request))
                 return "이 요청은 폰 조작으로 실행할 수 없어요."
             val intent = Launchers.intent(host,task.app) ?: return "앱을 다시 선택하세요."
             service.clearSummary()
@@ -189,6 +191,7 @@ class GuideService : AccessibilityService() {
 
     override fun onServiceConnected() { connection = WeakReference(this) }
     override fun onInterrupt() { cancel() }
+    override fun onTrimMemory(level: Int) { super.onTrimMemory(level); LocalModel.trim(level) }
     override fun onUnbind(intent: Intent): Boolean {
         clearSummary()
         operator?.finish("접근성 연결이 해제됐어요.")
@@ -242,7 +245,7 @@ class GuideService : AccessibilityService() {
         run = s
         try {
             s.bar.show()
-            if (opts.listen) host.startForegroundService(Intent(host, VoiceWindow::class.java).putExtra("session", s.id))
+            if (opts.listen) VoiceWindow.start(host, s.id)
             s.launch(host)
         } catch (_: RuntimeException) {
             s.finish("작업 막대나 대상 앱을 열지 못했어요.")
@@ -445,7 +448,7 @@ class GuideService : AccessibilityService() {
             lease.end()
             thinking?.cancel()
             listening = false
-            if (opts.listen) stopService(Intent(this@GuideService, VoiceWindow::class.java))
+            if (opts.listen) VoiceWindow.stop(this@GuideService)
             bar.close()
             feedback = "$reason  ·  ${lease.sent}회 조작"
             if (!quiet) Toast.makeText(this@GuideService, reason, Toast.LENGTH_SHORT).show()

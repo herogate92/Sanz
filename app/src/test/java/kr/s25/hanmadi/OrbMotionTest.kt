@@ -4,6 +4,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class OrbMotionTest {
+    @Test fun transcribingIgnoresLateMicSamplesAndReturnsToIdleOnCancel() {
+        val orb=OrbMotion()
+        orb.mode=OrbMotion.Mode.LISTENING
+        orb.sample(1f)
+        orb.advance(.05f)
+        assertTrue(orb.level>.7f)
+        orb.mode=OrbMotion.Mode.TRANSCRIBING
+        repeat(20) { orb.sample(1f); orb.advance(.05f) }
+        assertTrue(orb.thinking>.99f && orb.listening<.01f)
+        assertEquals(0f,orb.level,0f)
+        orb.mode=OrbMotion.Mode.IDLE
+        repeat(20) { orb.advance(.05f) }
+        assertTrue(orb.thinking<.01f)
+    }
+
     @Test fun outputPulsesIgnoreMicEchoAndStopWhenListeningResumes() {
         val motion=OrbMotion()
         motion.mode=OrbMotion.Mode.SPEAKING
@@ -29,8 +44,12 @@ class OrbMotionTest {
         for (hz in listOf(60,90,120)) {
             assertEquals(hz/30,frames(hz,OrbMotion.Mode.IDLE,false))
             assertEquals(hz/15,frames(hz,OrbMotion.Mode.IDLE,true))
-            assertEquals(hz/30,frames(hz,OrbMotion.Mode.LISTENING,true))
-            assertEquals(if (hz==60) 1 else 2,frames(hz,OrbMotion.Mode.LISTENING,false))
+            assertEquals(hz/15,frames(hz,OrbMotion.Mode.LISTENING,true))
+            assertEquals(hz/30,frames(hz,OrbMotion.Mode.LISTENING,false))
+            for (mode in listOf(OrbMotion.Mode.TRANSCRIBING, OrbMotion.Mode.THINKING)) {
+                assertEquals(hz/15,frames(hz,mode,false))
+                assertEquals(hz/10,frames(hz,mode,true))
+            }
         }
         assertEquals(25L, OrbMotion.frameDelayMs(OrbMotion.Mode.IDLE,Float.NaN,false))
     }

@@ -1,0 +1,9 @@
+<resources>
+    <string name="pc_note_review">메모장 작업 검토</string>
+    <string name="pc_note_instruction">위치 지정 없이 Gemma가 화면을 보며 메모장을 열고 새 문서에 한 줄을 씁니다. 한글을 포함해 80자까지 입력하세요.</string>
+    <string name="pc_ask">Gemma로 확인</string>
+    <string name="pc_wait_frame">PC 화면이 보일 때까지 기다려 주세요.</string>
+    <string name="pc_choose_invitation">PC에서 만든 초대 파일을 선택하세요.</string>
+    <string name="pc_resolution">화면 수신 중　·　%1$d × %2$d</string>
+    <string name="pc_evaluating">Gemma가 선택한 영역을 확인하고 있어요…</string>
+</resources>
