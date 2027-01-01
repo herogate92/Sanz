@@ -112,7 +112,7 @@ internal class PhoneTransition(private val before: PhoneScreen, private val acti
         if (before.pkg!=screen.pkg || before.sameWindow(screen) && before.signature==screen.signature) return false
         if (action !is PhoneCall.Tap && action!=PhoneCall.Back) return false
         if (proof.self) {
-            if (proof.hasEditor) return !screen.redacted && proof.destinationKnown
+            if (proof.hasEditor) return !screen.redacted && proof.ownChat
             return proof.hasPersonalLink || proof.conversationTabs.isNotEmpty()
         }
         if (screen.redacted) return false

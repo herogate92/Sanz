@@ -23,7 +23,7 @@ class Observed(val page: Page, private val controls: Map<String, List<Node>>) {
                     putCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, goal.city)
                 })
             "DOWN" -> node.isScrollable && node.performAction(Node.ACTION_SCROLL_FORWARD)
-            else -> node.isClickable && !node.isEditable && !node.isCheckable && node.performAction(Node.ACTION_CLICK)
+            else -> node.isClickable && !node.isEditable && node.plainClickTree() && node.performAction(Node.ACTION_CLICK)
         }
     }
 }

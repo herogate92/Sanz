@@ -18,10 +18,10 @@ class MissionReader private constructor(val frame: AppFrame, private val binding
         if (move !in frame.choices || frame.pkg != mission.app.pkg || n.windowId != frame.window ||
             n.packageName?.toString() != frame.pkg || !n.isEnabled || !n.isVisibleToUser || n.isPassword) return false
         return when (move.kind) {
-            MoveKind.TAP -> !n.isEditable && !n.isCheckable && n.isClickable && n.performAction(Node.ACTION_CLICK)
+            MoveKind.TAP -> !n.isEditable && n.isClickable && n.plainClickTree() && n.performAction(Node.ACTION_CLICK)
             MoveKind.NEXT_PAGE -> mission.openDocument && mission.app.pkg == ReadingPosition.READEST &&
                 frame.detail?.position?.allows(mission.app.pkg,move) == true &&
-                ReadingWindow.nextButton(n) && n.performAction(Node.ACTION_CLICK)
+                ReadingWindow.nextButton(n) && n.plainClickTree() && n.performAction(Node.ACTION_CLICK)
             MoveKind.DOWN -> {
                 val position = frame.detail?.position
                 if (mission.openDocument && mission.app.pkg == ReadingPosition.SAVE && position?.nextControl != null) {

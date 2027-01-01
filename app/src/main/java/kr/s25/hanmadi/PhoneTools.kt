@@ -64,7 +64,15 @@ internal data class PhoneItem(
     val checkable: Boolean = false,
     // A settings row often owns the click while the switch inside it only shows the state.
     // Null when a tap changes no on/off state that the app reports.
-    val toggle: Boolean? = null
+    val toggle: Boolean? = null,
+    // Lists can be too short to scroll. A sender in such a list is still content.
+    val inContent: Boolean = false,
+    // 자식과 부모를 따로 누를 수 있어도 같은 설정을 바꿀 수 있다.
+    val innerSwitch: Boolean = false,
+    // The control shows text. An icon only has a description for accessibility.
+    val written: Boolean = false,
+    val toolbar: String? = null,
+    val obscured: Boolean = false
 ) {
     val isToggle get() = checkable || toggle!=null
     val centerX get() = (left+right)/2
@@ -83,7 +91,7 @@ internal data class PhoneItem(
 }
 
 internal data class PhoneScreen(val pkg: String, val window: Int, val items: List<PhoneItem>,
-                                val redacted: Boolean = false) {
+                                val redacted: Boolean = false, val windowTop:Int = 0) {
     fun sameWindow(other: PhoneScreen) = pkg == other.pkg && window == other.window
     // A recycled list can reuse every path and coordinate after the user changes tabs.
     // Ignore unrelated static captions, but never transfer a decision across selections.
@@ -91,13 +99,13 @@ internal data class PhoneScreen(val pkg: String, val window: Int, val items: Lis
         items.filter { it.selected } == other.items.filter { it.selected }
     fun locate(target: PhoneItem) = items.singleOrNull { it == target }
     fun sameEditor(other: PhoneScreen): Boolean {
-        if (!sameSelection(other) || heading != other.heading) return false
+        if (!sameSelection(other) || !sameConversation(other)) return false
         val a=items.singleOrNull { it.edit } ?: return false
         val b=other.items.singleOrNull { it.edit } ?: return false
-        return a.value==b.value && a.hint==b.hint && a.resource==b.resource &&
-            (a.path==b.path || a.resource.isNotBlank()) && !PhoneTools.blocked(b)
+        return a.value==b.value && a.sameField(b) && !PhoneTools.blocked(b)
     }
     val heading get() = items.firstOrNull { !it.edit && !it.scroll && !it.tap && it.label.isNotBlank() }?.label.orEmpty()
+    fun titled(name: String) = roomTitle?.let { Planner.compact(it.label)==name }==true
     val signature get() = items.map { listOf(it.label,it.value,it.selected,it.toggle,it.top,it.left) }.hashCode()
     // Number stable handles in reading order. Keep the bottom input bar in dense views.
     fun shown(): List<IndexedValue<PhoneItem>> {
@@ -108,6 +116,13 @@ internal data class PhoneScreen(val pkg: String, val window: Int, val items: Lis
 }
 
 internal sealed interface PhoneCall {
+    /** The control this call clicks, whatever its caption means. */
+    val pressed: PhoneItem? get() = when (this) {
+        is Tap -> node
+        is Send -> node
+        is Install -> node
+        else -> null
+    }
     data class Gesture(val x: Int, val y: Int, val endX: Int=x, val endY: Int=y) : PhoneCall {
         val swipe get() = x!=endX || y!=endY
     }
@@ -156,6 +171,9 @@ internal object PhoneTools {
         !negative.containsMatchIn(clean(request)) && CompanionPolicy.safeText(request)
     // A valid payload can contain a question. A top-level request to operate an app cannot.
     fun validAction(request: String) = valid(request) && !QuestionIntent.isQuestion(request)
+    private val topControls = setOf("뒤로","뒤로가기","이전","위로이동","상위메뉴로이동","닫기","메뉴","더보기","옵션더보기","검색",
+        "통화","전화","통화하기","음성통화","영상통화","call","voicecall","videocall","back","navigateup","close","menu","more","moreoptions","search")
+    fun topControl(node: PhoneItem) = node.tap && clean(node.label) in topControls
     fun isSend(node: PhoneItem) = send.matches(clean(node.label)) || node.label.isBlank() && send.matches(clean(node.resource))
     fun blocked(node: PhoneItem) = risk(node)==ControlRisk.Level.BLOCK ||
         !node.edit && !isSend(node) && delivery.containsMatchIn(clean(node.meta))
@@ -283,11 +301,17 @@ internal class LaunchRetry {
     }
 }
 
+// 첨부 버튼이 접히면 입력칸의 순번이 달라질 수 있다. ID 재사용만으로 다른 칸을 이어받지 않는다.
+private fun PhoneItem.sameField(other:PhoneItem) =
+    resource==other.resource && hint==other.hint && description==other.description && inContent==other.inContent &&
+        (path==other.path || resource.isNotBlank() && centerY in other.top until other.bottom &&
+            other.centerY in top until bottom && left<other.right && right>other.left)
+
 /** A draft belongs to this exact task, app, window and editor. It is never replayed. */
 internal data class PhoneDraft(val screen: PhoneScreen, val input: PhoneItem, val text: String) {
-    fun matches(now: PhoneScreen) = screen.sameSelection(now) && (input.search || screen.heading == now.heading) &&
+    fun matches(now: PhoneScreen) = screen.sameSelection(now) && (input.search || screen.sameConversation(now)) &&
         now.items.singleOrNull { it.edit }
-        ?.let { it.value == text && it.path == input.path && it.resource == input.resource } == true
+        ?.let { it.value==text && input.sameField(it) && !PhoneTools.blocked(it) } == true
     fun canSend(now: PhoneScreen, request: String, button: PhoneItem) = !input.search &&
         PhoneTools.sendRequested(request) && text.isNotBlank() && text in request && matches(now) &&
         now.locate(button) != null && PhoneTools.isSend(button) && !PhoneTools.blocked(button) &&

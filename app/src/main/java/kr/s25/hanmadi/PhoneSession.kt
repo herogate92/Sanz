@@ -307,7 +307,8 @@ internal class PhoneSession(
                 return finish("탭이 전환됐는지 확인하지 못해 멈췄어요.")
             }
         }
-        if (draft==null && !proof.latest && (clock==null || screen.items.none { it.selected })) {
+        // A matching caption alone can be an alarm name, not a selected clock tab.
+        if (draft==null && !proof.latest && clock==null) {
             PhoneTools.destination(task.request,screen)?.let { return complete("‘${it.take(54)}’ 화면을 확인했어요.") }
         }
         if (previous != null) {
@@ -343,14 +344,16 @@ internal class PhoneSession(
     // the exact clock request eligible for a fresh, verified menu on retry.
     // Never resubmit an issued tap, or carry an old node across this delay.
     private var clockUntil = 0L
-    private var clockAsked = false
-    private fun canRecheckClock() = directClock!=null && actions==0 && history.isEmpty() &&
-        rejected.isEmpty() && correction.isEmpty() && draft==null && now()<clockUntil
+    // Actions count for the whole session. A new goal may recheck until its own first action.
+    private var goalStart = 0
+    private fun clockElapsed() = now()-clockUntil+ClockStep.LIMIT
+    private fun canRecheckClock() = directClock!=null && actions==goalStart && history.isEmpty() &&
+        rejected.isEmpty() && correction.isEmpty() && draft==null && ClockStep.of(false,clockElapsed())==ClockStep.RECHECK
     private fun waitForClockWindow(): Boolean {
         if (!canRecheckClock()) return false
         attempts++
         val time=now()
-        due=time+460
+        due=time+ClockStep.PAUSE
         pace=PhonePace(time,due,launch=true,direct=directClock)
         status("탭 위치 다시 확인 중")
         handler.removeCallbacks(tick)
@@ -397,15 +400,17 @@ internal class PhoneSession(
         val direct=if (!fullOnly && !textOnly) turn?.directTab(directClock) else null
         val brief=!fullOnly && turn?.canQuickPlan==true
         val deferImage=!textOnly && (direct!=null || brief)
-        if (directClock!=null && !textOnly) when (ClockStep.of(direct!=null,brief,clockAsked,attempts,canRecheckClock())) {
-            ClockStep.TAP -> Unit
-            ClockStep.ASK_MODEL -> clockAsked=true
-            ClockStep.RECHECK, ClockStep.ASK_USER -> return retry(
-                if (actions>0) "탭을 한 번 눌렀지만 열렸는지 확인하지 못했어요." else CLOCK_MISSING)
-        }
+        // A clock goal ends here unless this screen shows its verified tab. It never reaches the model.
+        if (directClock!=null && ClockStep.of(direct!=null,clockElapsed())!=ClockStep.TAP) return retry(
+            if (actions>goalStart) "탭을 한 번 눌렀지만 열렸는지 확인하지 못했어요." else CLOCK_MISSING)
         val work=LocalModel.Job()
         job=work
         val prompt=page?.prompt() ?: if (reading) ScreenReading.prompt(task,screen,history,earlier.toList()) else null
+        val capture=if (direct!=null) ClockCheck(clockUntil,now()) else null
+        if (capture!=null && !capture.valid(capture.started)) {
+            job=null
+            return retry(CLOCK_MISSING)
+        }
         var answered=false
         if (directClock!=null) handler.postDelayed({
             // Drop a stalled check and start over with a fresh screen and a new check. Its late
@@ -420,6 +425,11 @@ internal class PhoneSession(
             handler.post {
                 if (work !== job || work.cancelled) { image?.fill(0); return@post }
                 answered=true
+                if (capture!=null && !capture.valid(now())) {
+                    image?.fill(0)
+                    job=null
+                    return@post guarded { retry(CLOCK_MISSING) }
+                }
                 if (image == null) {
                     job=null
                     // A protected window stays protected. Only a passing error is worth another read.
@@ -439,7 +449,7 @@ internal class PhoneSession(
                         val current=live()?.screen
                         val tab=current?.let { directClock?.rebind(screen,it) }
                             ?: return@guarded retry("탭이 계속 바뀌어 누르지 않았어요.")
-                        decideCall(current,current,PhoneCall.Tap(tab),directClock)
+                        decideCall(current,current,PhoneCall.Tap(tab),directClock,capture)
                     }
                 }
                 if (textOnly) image.fill(0)
@@ -467,8 +477,7 @@ internal class PhoneSession(
                             if (work!==job || work.cancelled) return@fallback
                             job=null
                             guarded {
-                                if (directClock!=null) retry(CLOCK_MISSING)
-                                else if (live()?.screen!=screen) retry("창이 바뀌어 다시 확인할게요.")
+                                if (live()?.screen!=screen) retry("창이 바뀌어 다시 확인할게요.")
                                 else infer(screen,false,proof,null,fullOnly=true)
                             }
                         }
@@ -584,7 +593,7 @@ internal class PhoneSession(
     }
 
     private fun decideCall(before: PhoneScreen, current: PhoneScreen, call: PhoneCall?,
-                           direct: TabNavigation? = null) {
+                           direct: TabNavigation? = null, capture: ClockCheck? = null) {
         correction=""
         if (call!=null && !evidence(current).permit(call)) return retry("항목이나 대상이 바뀌어 다시 확인할게요.")
         when (call) {
@@ -648,8 +657,8 @@ internal class PhoneSession(
             is PhoneCall.Type -> {
                 if (call.node.search) dispatch(before,call,call.node)
                 else if (before!=current && !current.sameEditor(before)) assist("입력할 곳이 바뀌었어요. 받을 사람과 입력칸을 확인해 주세요.")
-                else checkEffect(current,call,TaskGrant.INPUT,"입력할 곳과 내용 확인",context(current)+"\n입력칸  ${call.node.hint.ifBlank { call.node.resource }}\n입력할 글\n${call.text}","입력") {
-                    dispatch(current,call,call.node,verified=true)
+                else checkEffect(current,call,TaskGrant.INPUT,"입력할 곳과 내용 확인",context(current)+"\n입력칸  ${call.node.hint.ifBlank { call.node.resource }}\n입력할 글\n${call.text}","입력") { automatic ->
+                    dispatch(current,call,call.node,verified=true,automaticInput=automatic)
                 }
             }
             is PhoneCall.Send -> {
@@ -672,7 +681,7 @@ internal class PhoneSession(
                     checkEffect(current,call,EffectApproval.kind(task.request),"버튼 확인",context(current)+"\n${call.node.meta.take(120)}","누르기") {
                         dispatch(before,call,call.node,verified=true)
                     }
-                else dispatch(before,call,call.node,direct=direct)
+                else dispatch(before,call,call.node,direct=direct,capture=capture)
             }
             is PhoneCall.Scroll -> dispatch(before,call,call.node)
             is PhoneCall.Search -> dispatch(before,call,call.node)
@@ -689,20 +698,25 @@ internal class PhoneSession(
     private val effectPrefs=host.getSharedPreferences("options",android.content.Context.MODE_PRIVATE)
     private val usedGrants=mutableSetOf<TaskGrant>()
     private fun checkEffect(screen: PhoneScreen, call: PhoneCall, grant: TaskGrant?, title: String,
-                            body: String, label: String, action: () -> Unit) {
+                            body: String, label: String, action: (Boolean) -> Unit) {
+        // A control can be named "보내기" and still be a switch. Show its state and always ask.
+        call.pressed?.takeIf { it.isToggle }?.let {
+            return confirm(title,body+"\n\n"+PhoneTools.toggleNotice(it),label) { action(false) }
+        }
         // Authorize only the exact action on this live screen, at most once per request.
         // The ordinary dispatch checks still re-read and validate the window and target.
         if (grant!=null && grant !in usedGrants &&
             EffectApproval.allows(TaskPermissions.read(effectPrefs),task,screen,call,evidence(screen),draft,apps)) {
             if (live()?.screen!=screen) return finish("화면이 바뀌어 자동 승인을 중단했어요.")
             usedGrants.add(grant)
-            action()
-        } else confirm(title,body,label,action)
+            action(true)
+        } else confirm(title,body,label) { action(false) }
     }
     private fun dispatch(before: PhoneScreen, chosen: PhoneCall, selected: PhoneItem?, verified: Boolean=false,
-                         direct: TabNavigation?=null) {
+                         direct: TabNavigation?=null, capture: ClockCheck?=null, automaticInput:Boolean=false) {
         val window = live() ?: return finish("승인한 앱을 확인할 수 없어요.")
         val screen = window.screen
+        if (automaticInput && before!=screen) return finish("화면이 바뀌어 자동 입력을 중단했어요.")
         // Only a position can differ from the verified tab. The click goes to the node just read.
         val tab = if (direct==null) null else direct.takeIf { it===directClock && chosen is PhoneCall.Tap &&
             selected==chosen.node && it.directTarget(before)==chosen.node }?.rebind(before,screen)
@@ -718,6 +732,10 @@ internal class PhoneSession(
             proposed.copy(node=screen.items.single { it.edit })
         } else proposed
         val item = (call as? PhoneCall.Type)?.node ?: target
+        if (item?.search==true && (call is PhoneCall.Type || call is PhoneCall.Search) &&
+            !EffectApproval.recipientSearch(task,apps,screen,(call as? PhoneCall.Type)?.text ?: item.value))
+            return finish("받는 사람을 검색하는 입력칸인지 확인할 수 없어 중단했어요.")
+        if (!verified && call.pressed?.isToggle==true) return finish("켜고 끄는 항목이라 확인 없이 누르지 않았어요.")
         if (item!=null && screen.locate(item)==null ||
             verified && call !is PhoneCall.Type && before!=screen ||
             call is PhoneCall.Back && before.signature!=screen.signature)
@@ -731,8 +749,10 @@ internal class PhoneSession(
         if (call is PhoneCall.Search && draft?.let { it.input.search && it.matches(screen) } != true)
             return finish("승인한 검색어를 확인하지 못했어요.")
         if (call is PhoneCall.Type && !call.node.search && !verified) return finish("입력 승인이 필요해요.")
-        val result = if (item != null) window.perform(item,call)
-            else call == PhoneCall.Back && host.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+        val result = if (item != null) window.perform(item,call) {
+            // Recheck after both accessibility reads, immediately before ACTION_CLICK.
+            directClock==null || (direct===directClock && capture?.until==clockUntil && capture.valid(now()))
+        } else call == PhoneCall.Back && host.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
         if (!result) return retry("앱이 동작을 받지 않았어요. 다른 방법이 필요해요.",call)
         when (call) {
             is PhoneCall.Tap -> selection=proof.selection(call.node)
@@ -803,7 +823,7 @@ internal class PhoneSession(
         card.close()
         paused=!paused
         if (paused) duration.pause(now()) else duration.resume(now())
-        if (!paused && clockUntil!=0L) clockUntil=now()+ClockStep.LIMIT
+        // Pausing must not give an old clock request a new launch deadline.
         transition=null
         due=now()+400
         status(if (paused) "일시정지" else "화면 확인 중")
@@ -847,7 +867,10 @@ internal class PhoneSession(
             duration.resume(now())
             task=task.copy(request=request)
             usedGrants.clear()
-            directClock=null
+            // The same exact command gets the same verified shortcut as a first request.
+            directClock=TabNavigation.followUp(task,apps)
+            clockUntil=0L
+            goalStart=actions
             selection=null
             earlier.clear()
             rejected.clear()
@@ -861,7 +884,8 @@ internal class PhoneSession(
             issued.clear()
             draft=null
             history.clear()
-            history.add("user changed the goal on this screen")
+            // This note is for the model only. A clock goal does not use it.
+            if (directClock==null) history.add("user changed the goal on this screen")
             launchUntil=now()+5_000
             bar.show()
             status("새 요청 확인 중")

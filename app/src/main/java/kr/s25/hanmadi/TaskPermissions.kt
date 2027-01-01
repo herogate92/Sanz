@@ -27,6 +27,7 @@ internal object EffectApproval {
     private val stop=Regex("취소|잠깐|중지|그만|하지|말고|말아|마세요|아니|않아|말자|보내지|전송하지|하지않|안보내|안해|하면안|지마(?!켓)|지않|donot|dont|cancel|never")
     private val sensitive=Regex("계좌|인증|비밀번호|암호|보안코드|비번|접근성|권한|결제|주문|구매|이체|송금|탈퇴|로그인|삭제|제거|초기화|구독|공유|업로드|게시|동의|허용|승인|전화걸|https?://|password|passcode|permission|payment|checkout|delete|remove|login|purchase|transfer|subscribe")
     private val indirect=Regex("라고했|라고말|하라고|보냈|만약|예를들|따라해|하는법|하는방법|라고적혀")
+    private const val QUOTES="‘’“”'\""
     private const val END="(?:줘|주세요|줄래요?|봐)?$"
     private val verbs=mapOf(
         TaskGrant.INPUT to Regex("(?:입력해|적어|써)"+END),
@@ -53,9 +54,21 @@ internal object EffectApproval {
         return target.takeIf { apps.matches(Planner.compact(clause)).singleOrNull()==target }
     }
 
+    // Only the app's own name may come before the recipient. A second name or place inside the message,
+    // such as "민수에게 학교에서 영희에게 전화해", must never become the recipient.
+    private fun target(prefix: String, app: LauncherApp, apps: AppCatalog): String {
+        val line=AutoApproval.command(prefix)
+        val name=line.substringBefore("에서","").trim()
+        val appName=name.removeSuffix("채팅방").trim()
+        val candidates=listOf(name,appName,appName.removeSuffix("앱").trim())
+            .filter { it.isNotEmpty() }.flatMap(apps::named).distinct()
+        return (if (candidates.singleOrNull()==app) line.substringAfter("에서") else line).trim()
+    }
+
     private fun exactText(screen: PhoneScreen, request: String, proof: PhoneEvidence, text: String,
-                          intent: TaskGrant): Boolean {
-        if (text.isBlank() || text !in request || text!=text.trim()) return false
+                          intent: TaskGrant, app: LauncherApp, apps: AppCatalog): Boolean {
+        if (text.isBlank() || text !in request || text!=text.trim() ||
+            text.first() in QUOTES || text.last() in QUOTES) return false
         val line=request.trimEnd(' ','.','!')
         val verb=line.lastIndexOf(text)
         if (verb<0) return false
@@ -63,22 +76,40 @@ internal object EffectApproval {
         val tail=Planner.compact(line.substring(verb+text.length)).trimStart('’','”','\'','"')
             .removePrefix("이라고").removePrefix("라고")
         if (verbs[intent]?.matches(tail)!=true) return false
-        if (intent==TaskGrant.INPUT) return !PhoneTools.sendRequested(request) &&
-            (prefix.isEmpty() || prefix.endsWith("에서") || prefix.endsWith("에") ||
-             line[verb-1] in "‘“'\"")
+        // 특정 방에 쓰라는 지시를 일반 입력 권한만으로 다른 창에 적용하지 않는다.
+        if (intent==TaskGrant.INPUT) return !PhoneTools.sendRequested(request) && when (target(prefix,app,apps)) {
+            "" -> true
+            "메모에","새 메모에" -> screen.roomTitle?.label in setOf("메모","새 메모")
+            else -> false
+        }
         if (intent!=TaskGrant.SEND) return false
-        val recipient=Planner.compact(prefix).substringAfterLast("에서")
+        val recipient=target(prefix,app,apps)
+        val title=screen.roomTitle ?: return false
         if (proof.self) return proof.destinationKnown &&
-            recipient in setOf("나에게","나한테","내게","본인에게","나와의채팅에")
-        val heading=Planner.compact(screen.heading)
-        return heading.length in 2..24 && heading.all(Char::isLetterOrDigit) &&
-            (recipient==heading+"에게" || recipient==heading+"한테")
+            Planner.compact(recipient) in setOf("나에게","나한테","내게","본인에게","나와의채팅에")
+        // 이름 안 공백은 보존하고 이름과 조사 사이 공백만 허용한다.
+        val name=title.label.trim()
+        return name.count(Char::isLetterOrDigit) in 2..24 && name.all { it.isLetterOrDigit() || it==' ' } &&
+            "에게" !in name && "한테" !in name &&
+            listOf("에게","한테").any { recipient.endsWith(it) && recipient.dropLast(it.length).trimEnd()==name }
+    }
+
+    // 메시지 작성 중에는 일반 검색의 무확인 입력 경로에 본문을 넘기지 않는다.
+    fun recipientSearch(task:PhoneTask,apps:AppCatalog,screen:PhoneScreen,text:String):Boolean {
+        if (!PhoneTools.sendRequested(task.request)) return kind(task.request)!=TaskGrant.INPUT
+        if (screen.items.any { it.tap && PhoneTools.isSend(it) } ||
+            screen.items.singleOrNull { it.edit }?.search!=true) return false
+        val request=target(task.request,task.app,apps)
+        val suffix=request.indexOfAny(listOf("에게","한테"))
+        return suffix>0 && text.isNotBlank() && text.all { it.isLetterOrDigit() || it==' ' } &&
+            request.take(suffix).trimEnd()==text
     }
 
     fun allows(permissions: TaskPermissions, task: PhoneTask, screen: PhoneScreen, call: PhoneCall,
                proof: PhoneEvidence, draft: PhoneDraft?, apps: AppCatalog): Boolean {
         if (!permissions.enabled || screen.redacted || task.app.pkg!=screen.pkg || proof.screen!=screen || proof.goal!=task.request ||
-            apps.named(task.app.title).singleOrNull()!=task.app ||
+            // Permission to send, save or install never covers changing an on/off state.
+            call.pressed?.let { it.isToggle || it.innerSwitch }==true || apps.named(task.app.title).singleOrNull()!=task.app ||
             !clear(task.request) || !AppMission.eligible(task.app) || !proof.permit(call)) return false
         val request=task.request
         if (call is PhoneCall.Open) return TaskGrant.SWITCH in permissions &&
@@ -88,12 +119,15 @@ internal object EffectApproval {
             is PhoneCall.Type -> TaskGrant.INPUT in permissions &&
                 screen.items.singleOrNull { it.edit }==call.node && call.node.value.isEmpty() &&
                 !call.node.search && !PhoneTools.blocked(call.node) &&
-                exactText(screen,request,proof,call.text,intended)
+                exactText(screen,request,proof,call.text,intended,task.app,apps)
             is PhoneCall.Send -> intended==TaskGrant.SEND && intended in permissions &&
-                draft!=null && draft.canSend(screen,request,call.node) &&
-                exactText(screen,request,proof,draft.text,intended)
+                draft!=null && draft.screen.roomTitle!=null && draft.canSend(screen,request,call.node) &&
+                !call.node.inContent && screen.items.singleOrNull { it.edit }?.let {
+                    it.top<call.node.bottom && call.node.top<it.bottom
+                }==true &&
+                exactText(screen,request,proof,draft.text,intended,task.app,apps)
             is PhoneCall.Tap -> {
-                if (draft!=null || intended !in permissions || !call.node.tap || call.node.isToggle ||
+                if (draft!=null || intended !in permissions || !call.node.tap ||
                     call.node.edit || PhoneTools.blocked(call.node) || PhoneTools.isSend(call.node)) return false
                 val expected=when (intended) {
                     TaskGrant.SAVE -> setOf("저장","save")
@@ -105,7 +139,6 @@ internal object EffectApproval {
             }
             is PhoneCall.Install -> {
                 if (intended!=TaskGrant.INSTALL || intended !in permissions ||
-                    call.node.isToggle ||
                     screen.pkg!="com.android.vending" || screen.items.singleOrNull(PhoneTools::isInstall)!=call.node) return false
                 // The generic tap policy blocks all installs. This separate typed action
                 // only accepts a plain install control in the store's own window.
@@ -113,8 +146,9 @@ internal object EffectApproval {
                     it.isNotBlank() && PhoneTools.clean(it) !in setOf("설치","install")
                 } || !Regex("(?:btn|button)?(?:install)?(?:btn|button)?").matches(PhoneTools.clean(call.node.resource)))
                     return false
-                val app=Planner.compact(screen.heading)
-                val name=verbs.getValue(intended).replace(Planner.compact(request),"").substringAfterLast("에서")
+                val app=screen.storeTitleFor(call.node) ?: return false
+                val command=verbs.getValue(intended).replace(Planner.compact(request),"")
+                val name=Planner.compact(target(command,task.app,apps))
                 app.length>=2 && name in setOf(app,app+"을",app+"를") && app.all(Char::isLetterOrDigit) &&
                     screen.items.none { "₩" in it.label || "유료" in it.label || "구매" in it.label }
             }
