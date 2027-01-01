@@ -1,22 +1,28 @@
 package kr.s25.hanmadi
 
-/** What an exact clock request may do next. A screenshot is never sent to the model for a tab
- * whose name is already known. That turn took over six seconds on a phone. */
+/** What an exact clock request may do next. The model is never asked about a tab whose name is
+ * already known. Its answer could be late, or could be another control with the same words. */
 internal enum class ClockStep {
-    TAP, RECHECK, ASK_MODEL, ASK_USER;
+    TAP, RECHECK, ASK_USER;
     companion object {
-        /** From the first clock window. Slow launches stay inside it, and it bounds every retry. */
+        /** From the first clock window. No check starts later, and each ends within [CAPTURE]. */
         const val LIMIT=4_000L
+        const val PAUSE=460L
         /** Android reports a window capture that never answered only after five seconds. */
         const val CAPTURE=1_200L
-        /** [named] tells that the short text menu has a control with the requested name. */
-        fun of(tab: Boolean, named: Boolean, asked: Boolean, checks: Int, inTime: Boolean) = when {
+        fun of(tab: Boolean, elapsed: Long) = when {
+            elapsed>=LIMIT -> ASK_USER
             tab -> TAP
-            named && !asked && (checks>=2 || !inTime) -> ASK_MODEL
-            inTime -> RECHECK
+            elapsed+PAUSE<LIMIT -> RECHECK
             else -> ASK_USER
         }
     }
+}
+
+/** Handler timers are wake-ups. A queued answer can be delivered after its timeout. */
+internal data class ClockCheck(val until:Long, val started:Long) {
+    fun valid(at:Long) = until>0L && started>=until-ClockStep.LIMIT && started<until &&
+        at>=started && at-started<=ClockStep.CAPTURE
 }
 
 /**
@@ -48,15 +54,27 @@ internal class TabNavigation private constructor(private val name: String,
             MissionPolicy.dangerousResource(node.resource) ||
             clock==null && node.description.isNotBlank() && Planner.compact(node.description) != name) return null
         val selected = current(screen) ?: return null
-        if (clock!=null && (clockName(selected)==null || selected.edit || selected.path==node.path)) return null
+        if (clock!=null && (selected.isToggle || selected.edit || selected.path==node.path ||
+                clockName(selected)==null && !inClockBar(screen,selected,node))) return null
         return node.takeIf {
             !selected.checkable && !selected.scroll && selected.label.isNotBlank() && !matches(selected) &&
                 selected.centerY in it.top..it.bottom && (selected.left >= it.right || selected.right <= it.left)
         }
     }
 
+    // Some clocks open on a tab outside the four known names, such as bedtime. It is still the selected
+    // tab when at least two other known tabs share its row. One matching word is never enough.
+    private fun inClockBar(screen: PhoneScreen, selected: PhoneItem, node: PhoneItem): Boolean {
+        // The target and two independent labels must be peers in a non-overlapping row.
+        val peers=screen.items.filter { it!=selected && it!=node && it.tap && !it.isToggle && !it.edit && !it.scroll &&
+            it.centerY in selected.top..selected.bottom && selected.centerY in it.top..it.bottom &&
+            it.centerY in node.top..node.bottom && clockName(it)?.let { name -> name!=clock?.name }==true }
+        return peers.mapNotNull(::clockName).distinct().size>=2 &&
+            (peers+node+selected).sortedBy { it.left }.zipWithNext().all { (a,b) -> a.right<=b.left }
+    }
+
     fun reached(screen: PhoneScreen) = (source==null || screen.pkg==source.app.pkg) && !screen.redacted &&
-        current(screen)?.let { !it.edit && !it.checkable && matches(it) } == true
+        current(screen)?.let { !it.edit && !it.isToggle && matches(it) } == true
 
     fun directTarget(screen: PhoneScreen): PhoneItem? = if (clock!=null) target(screen) else null
 
@@ -85,6 +103,15 @@ internal class TabNavigation private constructor(private val name: String,
     }
 
     companion object {
+        // Only a continued task already bound to the clock may omit its app name.
+        fun followUp(task: PhoneTask, apps: AppCatalog): TabNavigation? {
+            clock(task,apps)?.let { return it }
+            if (task.app.pkg !in Routes.clocks || apps.mentioned(task.request).isNotEmpty() ||
+                !AutoApproval.targets(task.request,task.app,apps,task.app)) return null
+            val command="시계에서 "+AutoApproval.command(task.request)
+            val goal=Routes.parse(command,apps)?.goals?.singleOrNull() as? Goal.Tab ?: return null
+            return TabNavigation(Planner.compact(goal.tab.label),goal.tab,task)
+        }
         fun clock(task: PhoneTask, apps: AppCatalog): TabNavigation? {
             if (task.app.pkg !in Routes.clocks || !AutoApproval.targets(task.request,task.app,apps,null)) return null
             // The approval above already ignores a polite opening such as "지금" or "샌즈야".

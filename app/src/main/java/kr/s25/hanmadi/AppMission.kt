@@ -208,7 +208,8 @@ object MissionPolicy {
     fun isServerError(text: String) = serverMessage.matches(text.trim())
     private val aliases = mapOf("shorts" to "쇼츠", "library" to "보관함", "videos" to "동영상",
         "browse" to "둘러보기", "explore" to "탐색", "menu" to "메뉴", "photos" to "사진")
-    private val finalRequest = Regex("(?:탭|메뉴|버튼|화면|창)?(?:을|를|으로|로|에)?(?:열어|눌러|보여|이동해|가|들어가|보기|클릭해)?(?:줘|주세요|줄래)?")
+    private val finalRequest = Regex("(?:탭|메뉴|버튼|화면|창)?(?:을|를|으로|로|에)?" +
+        "(?:(?:좀|한번|빨리){0,2}(?:열어|눌러|보여|이동해|가|들어가|보기|클릭해))?(?:줘|주세요|줄래)?")
     private val scrollOnly = Regex("(?:화면|목록)?(?:을|를)?(?:한번)?(?:아래로|위로|밑으로)?(?:한번)?(?:스크롤해?|내려|올려)(?:줘|주세요|줄래)?")
 
     private fun names(label: String): List<String> {

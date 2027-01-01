@@ -112,10 +112,15 @@ internal class PhoneEvidence(val goal: String, val screen: PhoneScreen, private 
     }
 
     private val selfLinks = if (self) labels.filter { it.tap && owner(it)!=null } else emptyList()
-    val destinationKnown = self && editor != null && (
-        PhoneTools.clean(screen.heading) in direct ||
-        origin?.subject?.let { it.isNotBlank() && it == screen.heading.trim() } == true
-    )
+    private fun personalName(value: String) = value.lowercase().filterNot(Char::isWhitespace) in direct ||
+        origin?.subject?.let { it.isNotBlank() && it == value.trim() } == true
+    val destinationKnown = self && editor != null && screen.roomTitle?.let { personalName(it.label) }==true
+    // A weak match can only offer a manual review. It cannot authorize writing, but the model must
+    // not be told to leave the right chat either.
+    val ownChat = destinationKnown || self && editor != null && screen.roomTitle==null &&
+        (personalName(screen.heading) || labels.firstOrNull {
+            !it.inContent && !PhoneTools.topControl(it) && it.bottom<=editor.top
+        }?.let { personalName(it.label) }==true)
     val hasPersonalLink = selfLinks.isNotEmpty()
     val hasEditor = editor != null
     val conversationTabs=if (self && !hasEditor && !hasPersonalLink && !screen.redacted)
@@ -177,7 +182,8 @@ internal class PhoneEvidence(val goal: String, val screen: PhoneScreen, private 
                 conversationTabs.isNotEmpty() -> call.node in conversationTabs
                 else -> !call.node.selected && navigation.matches(PhoneTools.clean(call.node.label))
             }
-            is PhoneCall.Type, is PhoneCall.Send -> destinationKnown
+            is PhoneCall.Type, is PhoneCall.Send -> ownChat
+            PhoneCall.Back -> !ownChat
             is PhoneCall.Scroll -> !hasEditor && !hasPersonalLink && conversationTabs.isEmpty()
             PhoneCall.Read, PhoneCall.Done, is PhoneCall.Search -> false
             else -> true

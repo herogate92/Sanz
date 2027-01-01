@@ -88,6 +88,7 @@ internal class PhoneTurn(
             appendLine("Navigate to the requested folder using the drawer. Filter toggles do not open folders.")
         if (evidence.self && !pending) appendLine(when {
             evidence.destinationKnown -> "The user's own conversation is verified. Enter the requested message into the editor."
+            evidence.ownChat -> "Possible self chat. Stay here and propose text for the user's manual review."
             evidence.hasEditor -> "Unverified conversation. Go back to the list to find the user's own conversation."
             evidence.conversationTabs.isNotEmpty() -> "Open the conversation list to find the user's own chat."
             else -> "Open the user's own conversation, never another person's chat."
@@ -116,9 +117,9 @@ internal class PhoneTurn(
                 label.length>=2 && label in named
             }
         }
-        is PhoneCall.Type -> evidence.destinationKnown || call.node.search
-        is PhoneCall.Send -> pending && evidence.destinationKnown
-        PhoneCall.Back -> evidence.self && evidence.hasEditor && !evidence.destinationKnown ||
+        is PhoneCall.Type -> evidence.ownChat || call.node.search
+        is PhoneCall.Send -> pending && evidence.ownChat
+        PhoneCall.Back -> evidence.self && evidence.hasEditor && !evidence.ownChat ||
             evidence.latest && !evidence.article && evidence.candidates.isEmpty() && context.any { it.length>=16 }
         PhoneCall.Read -> evidence.article
         else -> false
@@ -176,7 +177,7 @@ internal class PhoneTurn(
                 PhoneCall.Ask -> "Ask user"
                 PhoneCall.Stop -> "Stop"
                 PhoneCall.Back -> when {
-                    evidence.self && evidence.hasEditor && !evidence.destinationKnown -> "Go back to the conversation list"
+                    evidence.self && evidence.hasEditor && !evidence.ownChat -> "Go back to the conversation list"
                     evidence.datedDetail -> "Go back to the list"
                     else -> "Go back one screen"
                 }
@@ -247,7 +248,7 @@ internal class PhoneTurn(
     data class PreparedText(val task: PhoneTask, val raw: String)
 
     fun preparedArgument(action: PhoneCall, candidate: PreparedText?): PhoneCall.Type? {
-        if (candidate?.task!=task || !evidence.self || !evidence.destinationKnown || pending ||
+        if (candidate?.task!=task || !evidence.self || !evidence.ownChat || pending ||
             screen.redacted || store || action !is PhoneCall.Type || action.node.search ||
             !evidence.permit(action)) return null
         return argument(action,candidate.raw) as? PhoneCall.Type

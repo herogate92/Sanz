@@ -53,7 +53,7 @@ internal class PhoneGesture private constructor(
             // Never substitute coordinates for a structured button, an editor or a restricted action.
             if (screen.items.any { item ->
                 val box=Rect(item.left,item.top,item.right,item.bottom)
-                Rect.intersects(path,box) && (item.edit || PhoneTools.blocked(item) || PhoneTools.isSend(item) ||
+                Rect.intersects(path,box) && (item.edit || item.isToggle || PhoneTools.blocked(item) || PhoneTools.isSend(item) ||
                     item.tap && box.contains(startX,startY))
             }) return null
             return rect

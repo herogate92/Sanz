@@ -81,34 +81,55 @@ class ClockStartTest {
         assertNull(clock("알람").rebind(before,before))
     }
 
-    @Test fun aKnownTabAsksTheUserInsteadOfReadingAnImage() {
-        // Replay a clock whose requested tab never appears, or never becomes unambiguous.
-        for (named in listOf(false,true)) {
-            var asked=false
-            var checks=0
-            var time=820L
-            val steps=mutableListOf<ClockStep>()
-            while (true) {
-                val step=ClockStep.of(false,named,asked,checks,time<ClockStep.LIMIT)
-                steps.add(step)
-                when (step) {
-                    ClockStep.RECHECK -> { checks++; time+=460 }
-                    ClockStep.ASK_MODEL -> { asked=true; time+=900 }
-                    else -> break
+    /** A pretend clock. [answer] is how long a capture takes, or null when it never answers. */
+    private fun replay(first:Long, tabAt:Long?, answer:Long?):Pair<ClockStep,Long> {
+        var time=first
+        var checks=0
+        while (true) {
+            assertTrue(++checks<20)
+            when (ClockStep.of(tabAt!=null && time>=tabAt,time)) {
+                ClockStep.TAP -> {
+                    if (answer!=null && answer<=ClockStep.CAPTURE) return ClockStep.TAP to time+answer
+                    time+=ClockStep.CAPTURE
+                    if (ClockStep.of(false,time)!=ClockStep.RECHECK) return ClockStep.ASK_USER to time
+                    time+=ClockStep.PAUSE
                 }
-                assertTrue(steps.size<20)
+                ClockStep.RECHECK -> time+=ClockStep.PAUSE
+                ClockStep.ASK_USER -> return ClockStep.ASK_USER to time
             }
-            assertEquals(ClockStep.ASK_USER,steps.last())
-            assertEquals(if (named) 1 else 0,steps.count { it==ClockStep.ASK_MODEL })
-            assertTrue(time<=ClockStep.LIMIT+900)
         }
-        assertEquals(ClockStep.TAP,ClockStep.of(true,true,false,0,true))
-        // Two checks that never answer still leave time for a third. Each needs a new stable pair.
-        assertTrue(820L+2*(ClockStep.CAPTURE+460L)<=ClockStep.LIMIT+200L)
-        // A late but valid tab is still opened. An unanswered menu is not asked about twice.
-        assertEquals(ClockStep.TAP,ClockStep.of(true,true,true,9,false))
-        assertEquals(ClockStep.ASK_MODEL,ClockStep.of(false,true,false,0,false))
-        assertEquals(ClockStep.ASK_USER,ClockStep.of(false,true,true,2,false))
+    }
+    @Test fun oneDeadlineCoversEveryCheckAndTheTap() {
+        val last=ClockStep.LIMIT+ClockStep.CAPTURE
+        for (first in listOf(170L,820L,3_000L,3_999L,4_000L,9_000L)) for (tabAt in listOf(null,0L,2_500L,3_990L,4_001L,60_000L))
+            for (answer in listOf(40L,1_200L,1_201L,5_000L,null)) {
+                val (step,at)=replay(first,tabAt,answer)
+                val label="$first/$tabAt/$answer -> $step $at"
+                assertNotEquals(label,ClockStep.RECHECK,step)
+                assertTrue(label,at<=maxOf(last,first))
+                if (step==ClockStep.TAP) assertTrue(label,at<=last && answer!! <=ClockStep.CAPTURE)
+                if (tabAt==null || tabAt>ClockStep.LIMIT || answer==null || answer>ClockStep.CAPTURE || first>=ClockStep.LIMIT)
+                    assertEquals(label,ClockStep.ASK_USER,step)
+            }
+        assertEquals(ClockStep.TAP to 860L,replay(820,0,40))
+        // One unanswered capture still leaves time for another.
+        assertTrue(820L+2*(ClockStep.CAPTURE+ClockStep.PAUSE)<=last)
+    }
+
+    @Test fun anUnknownSelectedTabNeedsABarOfKnownTabs() {
+        val labels=listOf("알람","시계","타이머","스톱워치","취침")
+        fun bar(from:String) = labels.mapIndexed { i,name ->
+            PhoneItem("r.1.$i",name,"tab",i*200,2100,i*200+190,2250,tap=true,selected=name==from) }
+        for (from in labels-"타이머") assertEquals(from,"타이머",turn("타이머",screen(bar(from))).directTab(clock("타이머"))?.node?.label)
+        val asleep=bar("취침")
+        for (bad in listOf(
+            asleep.filter { it.label!="스톱워치" },                                    // one sibling can be a coincidence
+            asleep.map { if (it.label=="스톱워치") it.copy(top=300,bottom=450) else it },  // not in the same row
+            asleep.map { if (it.label=="스톱워치") it.copy(checkable=true,toggle=false) else it },
+            asleep.map { if (it.label=="취침") it.copy(edit=true) else it },
+            asleep.map { it.copy(selected=false) },
+            asleep+asleep.single { it.label=="타이머" }.copy(path="r.9",top=300,bottom=450)))
+            assertNull(turn("타이머",screen(bad)).directTab(clock("타이머")))
     }
 
     @Test fun otherSelectionsAndEditableTabsStillStopTheShortcut() {
