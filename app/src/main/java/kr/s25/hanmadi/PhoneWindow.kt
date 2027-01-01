@@ -42,7 +42,8 @@ internal class PhoneWindow private constructor(val screen: PhoneScreen, private 
             var denied = false
             val hidden = mutableSetOf<String>()
             fun visit(node: AccessibilityNodeInfo, path: String, depth: Int, parentButton: Boolean,
-                      collection: Boolean=false, row: String?=null, fields: MutableList<String>?=null): String {
+                      collection: Boolean=false, row: String?=null, fields: MutableList<String>?=null,
+                      states: MutableList<Boolean>?=null): String {
                 if (--remaining < 0 || depth > 32) { denied = true; return "" }
                 if (denied || node.windowId != root.windowId || node.packageName?.toString() != pkg) return ""
                 val visible = node.isVisibleToUser
@@ -68,11 +69,14 @@ internal class PhoneWindow private constructor(val screen: PhoneScreen, private 
                 val own = listOf(value.take(380), desc.take(130)).filter(String::isNotBlank).distinct().joinToString(" ")
                 val children = mutableListOf<String>()
                 val fragments = if (tap) mutableListOf<String>() else if (edit) null else fields
+                // A switch with its own click belongs to itself, not to the row around it.
+                val inner = if (tap) mutableListOf<Boolean>() else states
+                if (visible && !tap && node.isCheckable) states?.add(node.isChecked)
                 for (i in 0 until node.childCount) {
                     if (denied || remaining <= 0 || i > 240) { denied = true; break }
                     val child = node.getChild(i) ?: continue
                     val caption = visit(child,"$path.$i",depth+1, parentButton || tap,
-                        collection || scroll || node.collectionInfo!=null,branch,fragments)
+                        collection || scroll || node.collectionInfo!=null,branch,fragments,inner)
                     if (caption.isNotEmpty() && children.size < 4) children.add(caption)
                 }
                 if (branch in hidden) return ""
@@ -86,7 +90,8 @@ internal class PhoneWindow private constructor(val screen: PhoneScreen, private 
                         tap,edit && node.isEnabled,scroll,node.isSelected || node.isChecked,
                         if (edit) value.take(200) else "",hint,
                         scroll && AccessibilityAction.ACTION_SCROLL_BACKWARD in node.actionList,
-                        desc.take(300),if (tap) fragments.orEmpty() else emptyList(),node.isCheckable)
+                        desc.take(300),if (tap) fragments.orEmpty() else emptyList(),node.isCheckable,
+                        if (node.isCheckable) node.isChecked else if (tap) inner?.takeIf { it.isNotEmpty() }?.any { it } else null)
                     nodes[path] = node
                     items.add(item)
                 }

@@ -8,23 +8,26 @@ import android.view.WindowManager
 class RoutineLibrary(
     private val host: Activity,
     private val book: RoutineBook,
-    private val review: (String) -> Unit,
+    private val automatic: Boolean,
+    private val review: (String, Boolean) -> Unit,
     private val change: (List<String>, String) -> Unit
 ) {
     private val panel = Panel(host)
     private val sheet = Dialog(host, R.style.AppTheme)
     fun show() = with(panel) {
-        body.put(text("이름을 붙이면 ‘아침 준비 루틴’처럼 말해서 불러올 수 있어요. 실행 전에는 항상 내용을 확인해요.", 14), 10)
+        body.put(text(if (automatic) "‘아침 준비 루틴’처럼 부르거나 실행을 누르면 저장한 순서대로 바로 시작해요."
+            else "이름을 붙이면 ‘아침 준비 루틴’처럼 말해서 불러올 수 있어요. 실행 전에 내용을 확인해요.", 14), 10)
         for (command in book.commands) {
             val label = book.name(command)
             body.put(stack(true).apply {
                 put(text(label ?: "이름 없는 루틴", 17, dark, true))
                 put(text(command, 15, Palette.ink), 6)
                 put(row().apply {
-                    put(button("검토", Palette.brand, white) {
+                    put(button(if (automatic) "실행" else "검토", Palette.brand, white) {
+                        val focused=sheet.window?.decorView?.hasWindowFocus()==true
                         sheet.dismiss()
-                        review(command)
-                    }, weight = 1f)
+                        review(command,focused)
+                    }.apply { filterTouchesWhenObscured=true }, weight = 1f)
                     put(button(if (label == null) "이름 짓기" else "이름 변경") {
                         rename(command)
                     }, weight = 1.3f, gap = 6)

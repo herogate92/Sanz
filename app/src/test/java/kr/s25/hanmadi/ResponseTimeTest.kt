@@ -129,6 +129,51 @@ class ResponseTimeTest {
     private fun SpeechGate.frame(level: Short=0, ms: Int=20) =
         accept(ShortArray(16*ms) { level },0,16*ms)
 
+    @Test fun clearForegroundSentenceStartsDecodingAt80msAndEndsAt400ms() {
+        val gate=SpeechGate(adaptToRoom=true)
+        gate.frame(100,600)
+        gate.frame(1800,1000)
+        assertFalse(gate.frame(90,79))
+        assertFalse(gate.previewReady)
+        assertFalse(gate.frame(90,1))
+        assertTrue(gate.previewReady)
+        assertFalse(gate.frame(90,319))
+        assertFalse(gate.canFinish(15,1))
+        assertTrue(gate.canFinish(16,1))
+        assertTrue(gate.frame(90,1))
+        assertTrue(gate.coversSpeech(1400*16,1080*16))
+        assertFalse(gate.coversSpeech(1400*16,1079*16))
+        assertEquals(1200*16,gate.finalSize(1400*16))
+    }
+
+    @Test fun softCorrectionAcrossFastEndpointInvalidatesTheFirstPhrase() {
+        val gate=SpeechGate(adaptToRoom=true)
+        gate.frame(1600,1100)
+        gate.frame(90,380)
+        assertTrue(gate.previewReady)
+        assertFalse(gate.frame(350))
+        assertFalse(gate.previewDue(0))
+        assertFalse(gate.frame(350))
+        assertFalse(gate.previewReady)
+        assertFalse(gate.frame(100,799))
+        assertTrue(gate.frame(100,1))
+        assertFalse(gate.coversSpeech(2320*16,1200*16))
+    }
+
+    @Test fun shortSoftOrNoisySpeechDoesNotUseTheFastEndpoint() {
+        for ((level,duration,tail) in listOf(Triple(1600,799,100),Triple(500,1100,100),Triple(1500,950,225))) {
+            val gate=SpeechGate(adaptToRoom=true)
+            gate.frame(80,500)
+            gate.frame(level.toShort(),duration)
+            assertFalse(gate.frame(tail.toShort(),519))
+            assertTrue(gate.frame(tail.toShort(),1))
+        }
+        val talking=SpeechGate(overPlayback=true,adaptToRoom=true)
+        talking.frame(1850,1200)
+        assertFalse(talking.frame(ms=799))
+        assertTrue(talking.frame(ms=1))
+    }
+
     @Test fun isolatedWeakNoiseDoesNotKeepRestartingTheEndpoint() {
         val gate=SpeechGate()
         repeat(20){ gate.frame(900) }

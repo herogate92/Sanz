@@ -1,6 +1,7 @@
 package kr.s25.hanmadi
 
 import android.content.ComponentCallbacks2
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -9,12 +10,15 @@ import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
+import com.google.ai.edge.litertlm.Message
+import com.google.ai.edge.litertlm.MessageCallback
 import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Conversation
 import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 
 /** Decides when an unused engine may be dropped. Holds no engine, so the timing can be tested. */
@@ -42,10 +46,11 @@ object LocalModel {
     private var firstTurnReady = false
     // A model prepared for microphone input and screenshots can also handle text
     // or screenshots alone, and app control's extra threads suit every other caller.
-    // Never reuse it for a different file or backend, or with fewer threads than requested.
+    // Text can use the current thread count. A control task needs its full budget.
     internal data class RuntimeKey(val path:String, val gpu:Boolean, val parallel:Boolean, val vision:Boolean, val audio:Boolean) {
         fun forText(modelPath: String, useGpu: Boolean) = takeIf { path==modelPath && gpu==useGpu }
-        fun supports(next:RuntimeKey) = path==next.path && gpu==next.gpu && (parallel || !next.parallel) &&
+        fun supports(next:RuntimeKey) = path==next.path && gpu==next.gpu &&
+            (parallel || !next.parallel || (!next.vision && !next.audio)) &&
             (!next.vision || vision) && (!next.audio || audio)
     }
     class Job {
@@ -119,7 +124,10 @@ object LocalModel {
 
     private fun open(file: File, cache: File, useGpu: Boolean, vision: Boolean, audio: Boolean = false,
                      appControl: Boolean = false): Engine {
-        val parallel = appControl && vision && !useGpu && Runtime.getRuntime().availableProcessors() >= 6
+        // LiteRtCreateCompiledModel crashes inside native code under ARM-on-x86
+        // translation. This also covers manual warm-up, dictation and screen tasks.
+        check(!GemmaStartup.unsupported) { GemmaStartup.ABI_HINT }
+        val parallel = GemmaStartup.parallelCpu(Runtime.getRuntime().availableProcessors(),useGpu,vision,audio,appControl)
         val kind = (if (useGpu) "GPU" else if (parallel) "CPU 4" else "CPU") +
             (if (vision) " + 이미지" else "") + (if (audio) " + 음성" else "")
         val key=RuntimeKey(file.absolutePath,useGpu,parallel,vision,audio)
@@ -130,7 +138,7 @@ object LocalModel {
         val instance = Engine(EngineConfig(
             modelPath = file.absolutePath,
             backend = if (useGpu) Backend.GPU() else Backend.CPU(threadCount = if (parallel) 4 else 3),
-            visionBackend = if (parallel) Backend.CPU(threadCount = 4) else if (vision) Backend.CPU() else null,
+            visionBackend = if (!vision) null else if (parallel) Backend.CPU(threadCount = 4) else Backend.CPU(),
             audioBackend = if (audio) Backend.CPU() else null,
             maxNumImages = if (vision) 1 else null,
             maxNumTokens = 4096,
@@ -157,21 +165,44 @@ object LocalModel {
         return "$active 준비 완료  ·  ${(System.nanoTime() - start) / 1_000_000} ms"
     }
 
+    /** Prime a single shared engine. A chat-only home never loads the screen or audio encoders. */
+    internal fun prepareHome(context: Context, file: File, cache: File, profile: GemmaStartup.Profile,
+                             owner: Job, reserveSpeech: Boolean) {
+        worker.execute {
+            if (owner.cancelled) return@execute
+            val runtime = runCatching {
+                if (!file.isFile || !GemmaStartup.allowPreload(context,file.length(),reserveSpeech) ||
+                    owner.cancelled) return@runCatching null
+                open(file,cache,profile.gpu,vision=profile.control,audio=profile.audio,appControl=profile.control)
+            }.getOrNull()
+            if (runtime==null) owner.cancel() else primeLater(runtime,owner)
+        }
+    }
+
+    // Queue behind real requests which arrived while the engine was opening.
+    private fun primeLater(runtime: Engine, owner: Job?) {
+        if (firstTurnReady || owner?.cancelled==true) return
+        worker.execute {
+            if (owner?.cancelled==true || engine !== runtime || firstTurnReady) return@execute
+            runCatching {
+                runtime.createConversation(ConversationConfig(maxOutputToken=1)).use { it.sendMessage("1") }
+                firstTurnReady=true
+            }
+        }
+    }
+
     /** Overlap engine initialization with app launch. Only the inference job may read a screenshot. */
     fun prepareControl(file: File, cache: File, gpu: Boolean, withAudio: Boolean = false,
                        owner: Job? = null, prime: Boolean = false) {
         worker.execute {
             if (owner?.cancelled == true) return@execute
+            // A voice capture can own this job. Failure to warm an optional
+            // encoder must not cancel the actual recording or its fallback.
             runCatching {
                 val runtime=open(file,cache,gpu,vision=true,audio=withAudio,appControl=true)
                 // The first GPU decode has a one-off setup cost. Use no microphone,
                 // screen or user text and keep this out of user inference metrics.
-                if (prime && gpu && !firstTurnReady) {
-                    runtime.createConversation(ConversationConfig(maxOutputToken=1)).use {
-                        it.sendMessage("1")
-                    }
-                    firstTurnReady=true
-                }
+                if (prime && gpu) primeLater(runtime,owner)
             }
         }
     }
@@ -183,15 +214,41 @@ object LocalModel {
 
     /** A fresh, text-only conversation can use the exact runtime just used for
      * transcription or routing. Never retain a conversation or its messages. */
-    internal fun chat(file: File, cache: File, prompt: String, useGpu: Boolean, job: Job): Output {
+    internal fun chat(file: File, cache: File, prompt: String, useGpu: Boolean, job: Job,
+                      preview: ((String) -> Boolean)? = null): Output {
         val warm = loaded?.forText(file.absolutePath,useGpu)
         return infer(file,cache,prompt,useGpu,null,job,maxTokens=180,
-            visionReady=warm?.vision==true, voiceReady=warm?.audio==true, appControl=warm?.parallel==true)
+            visionReady=warm?.vision==true, voiceReady=warm?.audio==true, appControl=warm?.parallel==true,
+            preview=preview)
+    }
+
+    // Keep the turn on the same serialized worker until the final callback, including cancellation.
+    // Only chat can request a preview. Model actions, dictation and images stay synchronous.
+    private fun chatText(turn: Conversation, prompt: String, job: Job, preview: (String) -> Boolean): String {
+        val done = CountDownLatch(1)
+        val answer = StringBuilder()
+        var failure: Throwable? = null
+        var shown = false
+        turn.sendMessageStream(prompt, object : MessageCallback {
+            override fun onMessage(message: Message) {
+                if (job.cancelled) return
+                message.contents.contents.filterIsInstance<Content.Text>().forEach { answer.append(it.text) }
+                if (!shown && answer.length in 10..96) shown = preview(answer.toString())
+            }
+            override fun onDone() = done.countDown()
+            override fun onError(throwable: Throwable) {
+                failure = throwable
+                done.countDown()
+            }
+        })
+        done.await()
+        failure?.let { throw it }
+        return answer.toString()
     }
 
     fun infer(file: File, cache: File, prompt: String, useGpu: Boolean, image: ByteArray?, job: Job, audio: ByteArray? = null,
               maxTokens: Int = 12, voiceReady: Boolean = false, visionReady: Boolean = false,
-              appControl: Boolean = false): Output {
+              appControl: Boolean = false, preview: ((String) -> Boolean)? = null): Output {
         require(audio == null || image == null)
         check(!job.cancelled)
         val start = System.nanoTime()
@@ -214,6 +271,9 @@ object LocalModel {
             job.conversation = turn
             try {
                 check(!job.cancelled)
+                if (preview != null && audio == null && image == null) {
+                    return@use chatText(turn,prompt,job,preview)
+                }
                 val response = when {
                     audio != null -> turn.sendMessage(Contents.of(Content.AudioBytes(audio), Content.Text(prompt)))
                     image != null -> turn.sendMessage(Contents.of(Content.ImageBytes(image), Content.Text(prompt)))

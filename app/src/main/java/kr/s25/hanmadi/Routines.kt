@@ -43,9 +43,9 @@ class RoutineBook(raw: String, names: String, private val apps: AppCatalog = App
 
     fun forget(command: String) { aliases.remove(command) }
 
-    /** A spoken nickname only expands to a preview. It cannot authorize a task. */
+    /** Resolve the exact saved alias. The caller rechecks the plan and current approval settings. */
     fun resolve(input: String): String? {
-        if (!Planner.allowed(input)) return null
+        if (!Planner.allowed(input) || QuestionIntent.isQuestion(input)) return null
         val token = key(input.trim().trimEnd('!', '.', '?'))
         val alias = invocation.matchEntire(token)?.groupValues?.get(1) ?: return null
         return aliases.entries.singleOrNull { key(it.value) == alias }?.key

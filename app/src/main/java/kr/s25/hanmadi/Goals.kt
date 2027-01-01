@@ -39,11 +39,15 @@ object Routes {
     private const val end = "(?:줘|주세요|줄래)?"
     private val calculation = Regex("(?:계산기(?:에서|로|열고))?([1-9][0-9]{0,2}|[일이삼사오육칠팔구십]{1,3})(더하기|빼기|곱하기|[+×*−-])([1-9][0-9]{0,2}|[일이삼사오육칠팔구십]{1,3})(?:을|를)?(?:계산해|계산|구해|해)$end")
     private val find = Regex("연습장(?:에서|에)([가-힣]{2})(?:을|를)?(?:찾아|검색해|열어)$end")
-    private val tabs = Regex("시계(?:앱)?(?:에서|열고)(타이머|스톱워치|알람|세계시각|세계시간)(?:탭)?(?:을|를)?(?:열어|보여|눌러)$end")
+    // Words that only soften a request. Opening stays the only accepted verb, so turning an alarm
+    // on, adding one or starting a timer never becomes a tab request.
+    private const val soft = "(?:좀|한번|지금|빨리|얼른|바로){0,2}"
+    private val tabs = Regex("시계(?:앱)?(?:에서|열고)$soft(타이머|스톱워치|알람|세계시[각간계])(?:탭|화면)?" +
+        "(?:(?:을|를)?$soft(?:열어|보여|눌러)|(?:으로|로)$soft(?:이동해|들어가))(?:줘|주세요|줄래요?|봐|봐줘)?")
     private val scroll = Regex("(?:화면밝기|디스플레이)설정(?:을|에서|열고)?(?:아래로)?(한|두|1|2)?(?:번|회)?(?:내려|스크롤해)$end")
     private val sep = Regex("[,.]?(?:그리고|그다음(?:에)?|이어서|한다음에?)")
     private val joint = Regex("(열고|켜고|실행하고|찾고|계산하고|보여주고|내리고|열어준뒤|찾아준뒤|계산한뒤),?")
-    private val insideGoal = Regex("^(?:타이머|스톱워치|알람|세계시[각간]|(?:숫자)?[0-9공영일이삼사오육칠팔구십]+(?:을|를|한번|눌러|입력|더하기|빼기|곱하기|[+×*−-])|아래로|(?:한|두|1|2)(?:번|회)|내려|스크롤)")
+    private val insideGoal = Regex("^(?:타이머|스톱워치|알람|세계시[각간계]|(?:숫자)?[0-9공영일이삼사오육칠팔구십]+(?:을|를|한번|눌러|입력|더하기|빼기|곱하기|[+×*−-])|아래로|(?:한|두|1|2)(?:번|회)|내려|스크롤)")
     private fun segments(input: String): List<String> {
         val normalized = Planner.compact(input)
         return joint.replace(normalized) { match ->
@@ -74,7 +78,7 @@ object Routes {
         }
         find.matchEntire(text)?.groupValues?.get(1)?.let { return if (it in cities) Goal.Find(it) else null }
         tabs.matchEntire(text)?.groupValues?.get(1)?.let { name ->
-            return Goal.Tab(TabName.entries.first { it.label.replace(" ", "") == name.replace("시간", "시각") })
+            return Goal.Tab(if (name.startsWith("세계")) TabName.WORLD else TabName.entries.first { it.label == name })
         }
         scroll.matchEntire(text)?.groupValues?.get(1)?.let { return Goal.Scroll(if (it == "2" || it == "두") 2 else 1) }
         return null

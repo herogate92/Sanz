@@ -30,6 +30,7 @@ class MainActivity : Activity() {
     private var foreground = false
     private var notice: String? = null
     private var currentJob: LocalModel.Job? = null
+    private val chatStartup = GemmaStartup.Preparation()
     private fun micAllowed() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     private fun imageMode() = android.os.Build.VERSION.SDK_INT >= 34 && ui.vision.isChecked
 
@@ -122,13 +123,18 @@ class MainActivity : Activity() {
     }
 
     private fun appAction(app: LauncherApp, action: Screen.Action) {
+        fun runShortcut(text: String) {
+            if (!available()) return
+            fill(text)
+            preview(shortcut=true, requested=true)
+        }
         when (action) {
             Screen.Action.OPEN -> direct(app)
             Screen.Action.GUIDE -> ui.onText("타이머 버튼이 어디 있어?")
-            Screen.Action.STOPWATCH -> ui.onText(Planner.samples[8])
-            Screen.Action.MATH -> ui.onText(Planner.samples[1])
-            Screen.Action.STORAGE -> ui.onText(Planner.samples[9])
-            Screen.Action.BATTERY -> ui.onText("절전 모드 설정 열어 줘")
+            Screen.Action.STOPWATCH -> runShortcut(Planner.samples[8])
+            Screen.Action.MATH -> runShortcut(Planner.samples[1])
+            Screen.Action.STORAGE -> runShortcut(Planner.samples[9])
+            Screen.Action.BATTERY -> runShortcut("절전 모드 설정 열어 줘")
             Screen.Action.WATCH -> chooseView(app)
             Screen.Action.IMAGE -> choosePicture()
             Screen.Action.CONTROL, Screen.Action.SEARCH -> askGoal(app)
@@ -139,7 +145,7 @@ class MainActivity : Activity() {
     private fun readOpen(app: LauncherApp) {
         val goal=if(app.pkg==ReadingPosition.READEST) "현재 책 전체 요약해 줘" else "현재 글 전체 요약해 줘"
         val mission=AppMission.create(app,goal) ?: return resetPreview("이 앱에서는 열어 둔 글을 읽을 수 없어요.")
-        reviewControl(mission,true)
+        reviewControl(mission,true,requested=true)
     }
 
     private fun chooseReading() {
@@ -222,10 +228,13 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        gemma = prefs.getBoolean("gemma", false) && model.isFile
+        // Start loading local weights in parallel with building the home screen.
+        // No recording, screen capture or permission request during startup.
+        if (gemma && !isFinishing && !GuideService.working()) prepareHomeModel(creating=true)
         ui = Screen(this)
         voice = KoreanVoice(this, ::heard, level = ui::voiceLevel, transcribing = ui::transcribing,
             caption = ui::liveCaption)
-        gemma = model.isFile && prefs.getBoolean("gemma", false)
         bindNavigation()
         bindTalk()
         ui.observe.setOnClickListener { chooseView(conversation.app) }
@@ -250,6 +259,7 @@ class MainActivity : Activity() {
         }
         ui.switchMode.setOnClickListener {
             gemma = !gemma && model.isFile
+            prepareHomeModel()
             if (!gemma) LocalModel.worker.execute { Dictation.release(); LocalModel.release() }
             prefs.edit().putBoolean("gemma", gemma).apply()
             options(false)
@@ -270,14 +280,16 @@ class MainActivity : Activity() {
         ui.modelVoice.setOnCheckedChangeListener { _, enabled ->
             prefs.edit().putBoolean("modelVoice", enabled).apply()
             if (!enabled) LocalModel.worker.execute { Dictation.release() }
+            prepareHomeModel()
         }
         ui.voiceAction.isChecked = prefs.getBoolean("voiceAction", false)
         ui.voiceAction.setOnCheckedChangeListener { _, enabled -> prefs.edit().putBoolean("voiceAction",enabled).apply() }
         ui.autoApprove.isChecked = prefs.getBoolean(AutoApproval.KEY,false)
-        ui.voiceAction.isEnabled = !ui.autoApprove.isChecked
+        bindApprovalSettings()
         ui.autoApprove.setOnCheckedChangeListener { _, enabled ->
-            ui.voiceAction.isEnabled = !enabled
             prefs.edit().putBoolean(AutoApproval.KEY,enabled).apply()
+            if (!enabled) ui.approvalDetails.visibility=View.GONE
+            updateApprovalSettings()
         }
         ui.pad.isChecked = prefs.getBoolean("pad",false)
         ui.pad.setOnCheckedChangeListener { _, enabled -> prefs.edit().putBoolean("pad", enabled).apply() }
@@ -285,7 +297,7 @@ class MainActivity : Activity() {
         ui.gpu.setOnCheckedChangeListener { _, checked ->
             prefs.edit().putBoolean("gpu", checked).apply()
             refresh()
-            preparePhoneModel()
+            prepareHomeModel()
         }
         ui.vision.isChecked = android.os.Build.VERSION.SDK_INT >= 34 && prefs.getBoolean("vision", false)
         ui.vision.setOnCheckedChangeListener { _, enabled ->
@@ -299,6 +311,10 @@ class MainActivity : Activity() {
         }
         ui.warm.setOnClickListener {
             if (!busy && model.isFile) {
+                if (GemmaStartup.unsupported) {
+                    ui.measure.text = GemmaStartup.ABI_HINT
+                    return@setOnClickListener
+                }
                 busy = true
                 ui.lock(true)
                 ui.measure.text = "모델을 준비하고 있어요…"
@@ -333,6 +349,7 @@ class MainActivity : Activity() {
                 .setPositiveButton("지우기") { _, _ ->
                     if (model.delete()) {
                         gemma = false
+                        chatStartup.cancel()
                         prefs.edit().putBoolean("gemma", false).apply()
                         LocalModel.worker.execute {
                             Dictation.release()
@@ -365,10 +382,66 @@ class MainActivity : Activity() {
         resetPreview()
     }
 
+    private fun updateApprovalSettings() {
+        val permissions=TaskPermissions.read(prefs)
+        ui.voiceAction.isEnabled=!permissions.enabled
+        ui.approvalOptions.isEnabled=permissions.enabled
+        val title=if (ui.approvalDetails.visibility==View.VISIBLE) "추가 권한 접기" else "추가 권한 설정"
+        ui.approvalOptions.text=if (permissions.enabled) "$title  ·  " + permissions.grants.size + "개 허용"
+            else "추가 권한 설정  ·  자동 승인 꺼짐"
+        ui.approvalChoices.forEach { (grant,box) ->
+            box.isEnabled=permissions.enabled
+            box.isChecked=grant in permissions
+        }
+    }
+
+    private fun bindApprovalSettings() {
+        ui.approvalOptions.setOnClickListener {
+            ui.approvalDetails.visibility=if (ui.approvalDetails.visibility==View.VISIBLE) View.GONE else View.VISIBLE
+            updateApprovalSettings()
+        }
+        ui.approvalChoices.forEach { (grant,box) ->
+            box.setOnClickListener {
+                val enable=box.isChecked
+                box.isChecked=false
+                if (!enable) {
+                    prefs.edit().remove(grant.key).apply()
+                    updateApprovalSettings()
+                } else if (available() && ui.autoApprove.isChecked) {
+                    val dialog=AlertDialog.Builder(this).setTitle(grant.title+" 자동 승인")
+                        .setMessage(grant.detail+"\n\n지원하는 모든 앱에 적용돼요. 작업 자동 승인을 껐다 켜도 선택은 유지돼요.")
+                        .setNegativeButton("취소",null).setPositiveButton("허용") { _,_ ->
+                            if (available() && ui.autoApprove.isChecked) {
+                                prefs.edit().putBoolean(grant.key,true).apply()
+                                updateApprovalSettings()
+                            }
+                        }.show()
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).filterTouchesWhenObscured=true
+                }
+            }
+        }
+        updateApprovalSettings()
+    }
+
+    private fun prepareHomeModel(creating: Boolean = false) {
+        if ((!foreground && !creating) || busy || !gemma || GemmaStartup.unsupported) {
+            chatStartup.cancel()
+            return
+        }
+        val speech = prefs.getBoolean("modelVoice",true) && micAllowed()
+        val control = GuideService.available()
+        val profile = GemmaStartup.Profile(prefs.getBoolean("gpu",false),control,
+            control && !BuildConfig.KANANA && speech)
+        val owner = chatStartup.begin(profile) ?: return
+        LocalModel.prepareHome(applicationContext,model,cacheDir,profile,owner,BuildConfig.KANANA && speech)
+    }
+
     private fun preparePhoneModel(prime: Boolean = false) {
-        if (gemma && GuideService.available() && !busy) {
-            LocalModel.prepareControl(model,cacheDir,ui.gpu.isChecked,
-                withAudio=!BuildConfig.KANANA && ui.modelVoice.isChecked && micAllowed(), prime=prime)
+        if (gemma && GuideService.available() && !busy && !GemmaStartup.unsupported) {
+            val profile = GemmaStartup.Profile(ui.gpu.isChecked,true,
+                !BuildConfig.KANANA && ui.modelVoice.isChecked && micAllowed())
+            val owner = chatStartup.begin(profile) ?: return
+            LocalModel.prepareControl(model,cacheDir,profile.gpu,profile.audio,owner,prime)
         }
     }
 
@@ -548,8 +621,8 @@ class MainActivity : Activity() {
         prefs.getString("routineNames", "").orEmpty(), apps)
     private fun shortcuts() {
         if (!catalog.isInitialized()) return
-        ui.names(book()) { invocation ->
-            if (foreground && !busy && !voice.active) { fill(invocation); preview() }
+        ui.names(book()) { invocation, focused ->
+            if (available()) book().resolve(invocation)?.let { runSaved(it, invocation, focused) }
         }
     }
     private fun persist(list: List<String>, names: String) {
@@ -576,8 +649,8 @@ class MainActivity : Activity() {
             resetPreview("명령 확인 후 ‘내 루틴에 저장’을 누르면 이 기기에 최대 8개까지 보관해요.")
             return
         }
-        RoutineLibrary(this, book, { command ->
-            if (foreground && !isDestroyed) { fill(command); preview(shortcut=true) }
+        RoutineLibrary(this, book, ui.autoApprove.isChecked, { command, focused ->
+            if (available()) runSaved(command,command,focused)
         }) { commands, names ->
             persist(commands, names)
             resetPreview(if (commands.size < book.commands.size) "루틴을 삭제했어요." else "루틴 이름을 저장했어요.")
@@ -616,7 +689,8 @@ class MainActivity : Activity() {
         ui.gpu.visibility = ui.switchMode.visibility
         ui.switchMode.text = if (gemma) "규칙 모드로 전환" else "Gemma로 전환"
         ui.getModel.text = if (hasModel) "파일 다시 가져오기" else "모델 파일 가져오기"
-        if (!busy) ui.info.text = if (hasModel) "검증한 모델이 준비됐어요. 현재 ${ui.mode.text}."
+        if (!busy) ui.info.text = if (hasModel && GemmaStartup.unsupported) GemmaStartup.ABI_HINT
+            else if (hasModel) "검증한 모델이 준비됐어요. 현재 ${ui.mode.text}."
             else "규칙 모드는 바로 쓸 수 있어요. AI를 쓰려면 기기에 저장한 ${LocalModel.FILE} 파일을 선택하세요. 약 2.5 GB를 앱에 복사합니다."
     }
 
@@ -636,9 +710,20 @@ class MainActivity : Activity() {
     }
 
 
-    private fun offerPhone(app: LauncherApp, request: String, requested: Boolean = false, chosen: Boolean = false) {
+    private fun runSaved(command: String, label: String, focused: Boolean) {
+        if (!available() || command !in book().commands) return
+        hideKeyboard()
+        resetPreview()
+        sent(label)
+        submitted=command
+        present(review.invalidate(),Planner.example(command,apps),"저장한 루틴을 확인해 주세요.",
+            requested=true,dialogFocused=focused)
+    }
+
+    private fun offerPhone(app: LauncherApp, request: String, requested: Boolean = false, chosen: Boolean = false,
+                           routed: Boolean=false) {
         present(review.invalidate(),Plan.Phone(PhoneTask(app,request),readiness()),"앱과 요청을 확인해 주세요.",
-            requested, if (chosen) app else null)
+            requested,if (chosen) app else null,routed=routed)
     }
 
     private fun choosePhoneTarget(request: String) {
@@ -653,7 +738,7 @@ class MainActivity : Activity() {
         // Keep the opt-in one-shot voice path's model selection when auto approval is off.
         if (requested && (ui.autoApprove.isChecked || !spoken || !ui.voiceAction.isChecked)) {
             val picked = pickedApp?.takeIf { it == conversation.app }
-            val explicit = AutoApproval.explicitPlan(request,catalog,picked,readiness())
+            val explicit = AutoApproval.explicitPlan(request,catalog,picked,readiness(),TaskPermissions.read(prefs))
             if (explicit != null && (ui.autoApprove.isChecked || explicit is Plan.Direct ||
                 explicit is Plan.Phone && TabNavigation.clock(explicit.task,catalog)!=null)) {
                 present(review.invalidate(),explicit,"앱과 요청을 확인해 주세요.",requested=true)
@@ -697,8 +782,8 @@ class MainActivity : Activity() {
                             return@runOnUiThread choosePhoneTarget(request)
                         }
                         if (route.launchOnly && catalog.matches(Planner.compact(request)).singleOrNull()==target)
-                            present(review.invalidate(),Plan.Direct(target),"실행할 앱을 확인하세요.")
-                        else offerPhone(target,request)
+                            present(review.invalidate(),Plan.Direct(target),"실행할 앱을 확인하세요.",requested=requested)
+                        else offerPhone(target,request,requested=requested,routed=true)
                         if (!ui.autoApprove.isChecked && PhoneTools.canStart(spoken,ui.voiceAction.isChecked,request,catalog,target,review.plan,readiness()))
                             execute()
                     }
@@ -782,6 +867,25 @@ class MainActivity : Activity() {
             return answerOrPlan(original,original,review.invalidate(),conversation.prompt(original),chatOnly=true)
         }
         val followUp = gemma && conversation.isChatFollowUp(original)
+        if ("루틴" in original) {
+            val saved=book().resolve(original)
+            if (saved!=null) {
+                if (!alreadySent) sent(original)
+                submitted=saved
+                present(review.invalidate(),Planner.example(saved,apps),"저장한 루틴을 확인해 주세요.",requested)
+                return
+            }
+        }
+        // Exact local plans skip directory inference. Keep clock tab verification on the phone path.
+        if (requested && ui.autoApprove.isChecked && !followUp) {
+            val local=Planner.example(original,apps)
+            val singleClock=local is Plan.Route && local.goals.singleOrNull() is Goal.Tab
+            if (local!=null && !(singleClock && gemma && readiness()==ControlSetup.READY && !shortcut)) {
+                if (!alreadySent) sent(original)
+                present(review.invalidate(),local,"실행할 작업을 확인해 주세요.",requested=true)
+                return
+            }
+        }
         val revisedSearch = conversation.changeSearch(original)
         val contextual = conversation.contextual(original)
         val speech = if (gemma && !shortcut && (spoken || talk.thinking) && !followUp &&
@@ -825,13 +929,7 @@ class MainActivity : Activity() {
             }
         }
         if (known == null && "루틴" in Planner.compact(input)) {
-            val command = book().resolve(input)
-            if (command == null) {
-                resetPreview("‘내 루틴’에서 이름을 확인하세요. 예를 들어 ‘아침 준비 루틴’이라고 불러 주세요.")
-                return
-            }
-            submitted=command
-            present(review.invalidate(), Planner.example(command, apps), "‘$input’으로 불러왔어요. 아래 순서를 확인하세요.")
+            resetPreview("‘내 루틴’에서 이름을 확인하세요. 예를 들어 ‘아침 준비 루틴’이라고 불러 주세요.")
             return
         }
         if (known == null) {
@@ -866,9 +964,16 @@ class MainActivity : Activity() {
     }
 
     private fun answerOrPlan(original: String, input: String, ticket: Long, chatPrompt: String?, chatOnly: Boolean) {
+        chatStartup.cancel()
+        if (GemmaStartup.unsupported) {
+            resetPreview()
+            ui.answer(GemmaStartup.ABI_HINT)
+            finishTalkRequest()
+            return
+        }
         busy = true
         ui.lock(true)
-        ui.status.text = "기기에서 확인하고 있어요. 처음에는 시간이 걸릴 수 있어요."
+        ui.status.text = if (chatPrompt != null) "답변을 준비하고 있어요." else "기기에서 확인하고 있어요."
         ui.status.visibility = View.VISIBLE
         ui.revealPreview()
         val gpu = ui.gpu.isChecked
@@ -879,7 +984,16 @@ class MainActivity : Activity() {
                 val result=if (chatOnly || (chatPrompt!=null && !Planner.canPropose(input))) null
                     else LocalModel.classify(model, cacheDir, input, gpu, job)
                 val text=if(result?.plan==null && chatPrompt!=null) {
-                    val first=LocalModel.chat(model,cacheDir,chatPrompt,gpu,job).code
+                    val first=LocalModel.chat(model,cacheDir,chatPrompt,gpu,job) preview@{ raw ->
+                        val fragment = conversation.previewText(raw) ?: return@preview false
+                        runOnUiThread {
+                            if (foreground && !isDestroyed && !job.cancelled && currentJob === job) {
+                                ui.status.text = fragment
+                                ui.revealPreview()
+                            }
+                        }
+                        true
+                    }.code
                     if (!job.cancelled && conversation.needsRetry(first))
                         LocalModel.chat(model,cacheDir,conversation.retryPrompt(input),gpu,job).code
                     else first
@@ -910,20 +1024,22 @@ class MainActivity : Activity() {
     }
 
     private fun present(ticket: Long, plan: Plan?, details: String, requested: Boolean = false,
-                        chosen: LauncherApp? = null) {
+                        chosen: LauncherApp? = null, routed: Boolean=false, dialogFocused: Boolean=false) {
         if (!review.present(ticket, plan, SystemClock.elapsedRealtime())) return
         if (plan == null) {
             resetPreview(if (gemma) "지원하는 동작을 찾지 못했습니다. $details" else "지원하는 예시 문장과 도시 이름을 확인해 주세요.")
             return
         }
-        // Only a fresh submission can skip the start card. Model fallback, examples,
-        // routine editing and inferred follow-ups keep their review and editing tools.
+        // Editing a routine or previewing an example is never an execution request.
         val picked = chosen ?: pickedApp?.takeIf { it == conversation.app }
-        val auto = requested && available() && (chosen!=null || hasWindowFocus()) &&
+        val permissions=TaskPermissions.read(prefs)
+        val auto = requested && permissions.enabled && available() && (chosen!=null || dialogFocused || hasWindowFocus()) &&
             !getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked &&
-            AutoApproval.allows(ui.autoApprove.isChecked,
+            (AutoApproval.allows(permissions.enabled,
                 if (chosen!=null && plan is Plan.Phone) plan.task.request else submitted,
-                plan,apps,picked,readiness(),GuideService.available())
+                plan,apps,picked,readiness(),GuideService.available(),permissions,routed) ||
+                !routed && plan !is Plan.Phone && plan !is Plan.Control &&
+                    AutoApproval.localPlan(submitted,plan,apps,GuideService.available()))
         conversation.offered(plan,apps)
         resumeTarget=conversation.target()
         renderApps()
@@ -941,7 +1057,12 @@ class MainActivity : Activity() {
             else -> "열 화면을 확인해 주세요."
         }
         ui.answer(guidance)
-        ui.status.text = if (search==null) details else "30초 안에 확인해 주세요."
+        ui.status.text = when {
+            requested && permissions.enabled && plan is Plan.Phone && plan.setup==ControlSetup.READY ->
+                "자동 승인 보류 · 앱과 요청, 추가 권한을 확인해 주세요."
+            search!=null -> "30초 안에 확인해 주세요."
+            else -> details
+        }
         ui.status.visibility = View.VISIBLE
         ui.result.visibility = View.VISIBLE
         if(search?.app?.pkg==HomeApps.YOUTUBE && search.query in listOf("고양이","강아지"))
@@ -1189,6 +1310,7 @@ class MainActivity : Activity() {
                     gemma = true
                     prefs.edit().putBoolean("gemma", true).apply()
                     refresh()
+                    prepareHomeModel()
                 } else {
                     notice = if (result.exceptionOrNull() is IllegalArgumentException)
                         "지정된 E2B 모델과 일치하지 않습니다. 개발 안내의 파일을 확인해 주세요."
@@ -1226,13 +1348,13 @@ class MainActivity : Activity() {
         ui.command.postDelayed(briefingClock,60_000L - System.currentTimeMillis() % 60_000L)
         GuideService.cancel()
         refresh()
-        preparePhoneModel()
+        prepareHomeModel()
         // Binding may complete just after Android returns from the accessibility screen.
         if (!GuideService.available()) ui.controlHint.postDelayed({
             if (foreground && !isDestroyed && GuideService.available()) {
                 ui.controlHint.text = readiness().hint
                 ui.accessStatus.text = "접근성 연결됨"
-                preparePhoneModel()
+                prepareHomeModel()
             }
         }, 900)
         notice?.let { ui.info.text = it; notice = null }
@@ -1258,6 +1380,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         foreground = false
         visible = false
+        chatStartup.cancel()
         ui.command.removeCallbacks(briefingClock)
         talk.stop()
         watchDialog?.dismiss()
@@ -1274,6 +1397,7 @@ class MainActivity : Activity() {
     override fun onTrimMemory(level: Int) { super.onTrimMemory(level); LocalModel.trim(level) }
 
     override fun onDestroy() {
+        chatStartup.cancel()
         talk.stop()
         voice.stop()
         ui.closeTools()

@@ -95,6 +95,87 @@ class DirectActionTest {
         assertFalse(changed.stable(screen,1170))
         assertFalse(changed.stable(screen.copy(window=8),1260))
         assertEquals(1500L,changed.next)
+        val cold=PhonePace(1000,1820,true,direct=clock)
+        assertFalse(cold.stable(null,1170))
+        assertFalse(cold.stable(screen,1245))
+        assertTrue(cold.stable(screen,1335))
+        val reached=screen.copy(items=screen.items.map { it.copy(selected=it==clock.target(screen)) })
+        val tap=PhonePace(1000,2200,false,tab=clock)
+        assertFalse(tap.stable(reached,1060))
+        assertFalse(tap.stable(reached,1119))
+        assertTrue(tap.stable(reached,1120))
+    }
+
+    @Test fun resumedClockGetsANewStablePairWithoutReusingTheOldWindow() {
+        val clock=checkNotNull(TabNavigation.clock(task,catalog))
+        val observed=PhonePace(0,820,true,direct=clock)
+        assertFalse(observed.stable(screen,170))
+        assertTrue(observed.stable(screen,260))
+        val current=screen.copy(window=screen.window+1)
+        val retry=PhonePace(285,745,true,direct=clock)
+        assertFalse(retry.stable(current,455))
+        assertFalse(retry.stable(current,544))
+        assertTrue(retry.stable(current,545))
+        val protected=PhonePace(285,745,true,direct=clock)
+        assertFalse(protected.stable(current.copy(redacted=true),455))
+        assertEquals(745L,protected.next)
+        assertNull(turn(current.copy(redacted=true)).directTab(clock))
+    }
+
+    private fun clockAfterTap() = PhonePace(0,1200,false,tab=TabNavigation.clock(task,catalog),
+        tappedWindow=screen.window)
+    private fun selectedTimer(digits:String) = screen.copy(items=listOf(current.copy(selected=false),
+        target.copy(selected=true),PhoneItem("r.5",digits,"digits",0,50,100,200)))
+
+    @Test fun changingTimerDigitsDoNotDelayTwoMatchingTabReadings() {
+        val pace=clockAfterTap()
+        assertFalse(pace.stable(selectedTimer("00:01"),60))
+        assertFalse(pace.stable(selectedTimer("00:02"),119))
+        assertTrue(pace.stable(selectedTimer("00:03"),120))
+        // Before a tap the entire live screen must still match.
+        val launch=PhonePace(0,820,true,direct=TabNavigation.clock(task,catalog))
+        assertFalse(launch.stable(selectedTimer("00:01"),170))
+        assertFalse(launch.stable(selectedTimer("00:02"),260))
+    }
+
+    @Test fun oldSelectionOrPartialWindowCannotConsumeTheClockConfirmation() {
+        val pace=clockAfterTap()
+        assertFalse(pace.signal(25))
+        assertFalse(pace.stable(screen,60))
+        assertFalse(pace.stable(screen,135))
+        assertFalse(pace.stable(null,210))
+        assertFalse(pace.stable(selectedTimer("00:01"),285))
+        assertTrue(pace.stable(selectedTimer("00:02"),345))
+    }
+
+    @Test fun lateClockTabKeepsTheNormalFirstReadAndStillNeedsConfirmation() {
+        val pace=clockAfterTap()
+        for (time in listOf(60L,135L,210L,285L)) assertFalse(pace.stable(screen,time))
+        assertEquals(370L,pace.next)
+        assertFalse(pace.stable(selectedTimer("00:02"),370))
+        assertFalse(pace.stable(selectedTimer("00:03"),429))
+        assertTrue(pace.stable(selectedTimer("00:04"),430))
+    }
+
+    @Test fun mismatchedOrUnsafeSelectionsBreakThePair() {
+        val good=selectedTimer("00:01")
+        val selected=target.copy(selected=true)
+        for (bad in listOf(null,screen,good.copy(pkg="other"),good.copy(window=8),
+            good.copy(items=listOf(current,selected)),good.copy(items=listOf(selected.copy(edit=true))),
+            good.copy(items=listOf(selected.copy(checkable=true))),good.copy(items=listOf(selected.copy(path="moved"))))) {
+            val pace=clockAfterTap()
+            assertFalse(pace.stable(good,60))
+            assertFalse(pace.stable(bad,120))
+            assertFalse(pace.stable(good,pace.next))
+            assertTrue(pace.stable(good,pace.next))
+        }
+        val hidden=clockAfterTap()
+        assertFalse(hidden.stable(good.copy(redacted=true),60))
+        assertEquals(1200L,hidden.next)
+        assertFalse(hidden.stable(good,1199))
+        val unchanged=clockAfterTap()
+        repeat(7){assertFalse(unchanged.stable(screen,unchanged.next))}
+        assertEquals(1200L,unchanged.next)
     }
 
     @Test fun extraPreviewOnlyForEstablishedVoiceAndNeverCommitsOnAPause() {

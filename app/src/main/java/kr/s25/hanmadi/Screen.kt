@@ -179,6 +179,13 @@ class Screen(private val host: Activity) {
     val modelVoice=choice("${Dictation.preferred}로 한국어 받아쓰기")
     val voiceAction=choice("말한 앱에서 바로 시작")
     val autoApprove=choice("작업 자동 승인").apply { filterTouchesWhenObscured=true }
+    internal val approvalOptions=button("추가 권한 설정",pale,link,14).apply {
+        filterTouchesWhenObscured=true
+    }
+    internal val approvalDetails=col(14,pale).apply { visibility=View.GONE }
+    internal val approvalChoices=TaskGrant.entries.associateWith { grant ->
+        choice(grant.title).apply { filterTouchesWhenObscured=true }
+    }
     val pad=choice("내장 계산기 우선 사용")
     val accessibility=button("접근성 설정 열기",pale,link)
     val examples=mutableListOf<View>()
@@ -424,7 +431,17 @@ class Screen(private val host: Activity) {
             put(label("화면 동행은 선택한 창만 읽고 질문에 답해요. 버튼 위치 표시 중에는 직접 눌러 주세요.",14,muted),6)
             put(accessibility, 12)
             put(autoApprove, 10)
-            put(label("글이나 음성 대화로 앱과 할 일을 분명히 지정하면 바로 시작해요. 검색어는 앱에 전달될 수 있어요. 일반 입력·전송·설치·다른 앱 전환·화면 좌표 조작은 계속 확인해요.", 13, muted))
+            put(label("일반 명령과 저장한 루틴을 바로 실행해요. 검색어는 앱에 전달돼요. 대상이 불분명하면 다시 확인해요.",13,muted))
+            put(approvalOptions,8)
+            put(approvalDetails.apply {
+                put(label("확인을 생략할 작업",16,ink,true))
+                put(label("체크한 항목만 허용해요. 음성으로 잘못 인식한 요청에도 적용될 수 있어요.",13,muted),4)
+                approvalChoices.forEach { (grant,box) ->
+                    put(box,6)
+                    put(label(grant.detail,13,muted))
+                }
+                put(label("결제·송금·삭제는 지원하지 않아요. 화면 좌표 조작과 권한 요청은 직접 확인하세요.",13,muted),12)
+            },8)
             put(pad, 10)
             put(label("삼성 계산기 등 외부 앱이 없을 때는 내장 계산기를 자동으로 사용해요.", 13, muted))
             put(listen, 8)
@@ -506,7 +523,7 @@ class Screen(private val host: Activity) {
         sampleArea.put(label("‘그리고’로 다섯 작업까지 이어 보세요. 연속 조작에는 화면 도우미 연결이 필요해요.", 13, muted), 12)
     }
 
-    fun names(book: RoutineBook, pick: (String) -> Unit) {
+    fun names(book: RoutineBook, pick: (String, Boolean) -> Unit) {
         shortcuts.removeAllViews()
         val names = book.commands.mapNotNull(book::name).take(3)
         if (names.isEmpty()) return
@@ -515,7 +532,12 @@ class Screen(private val host: Activity) {
             names.forEachIndexed { i, name ->
                 put(button(name, pale, link, 14).apply {
                     setPadding(px(6), px(8), px(6), px(8))
-                    setOnClickListener { closeTools(); pick("$name 루틴") }
+                    filterTouchesWhenObscured=true
+                    setOnClickListener {
+                        val focused=hasWindowFocus()
+                        closeTools()
+                        pick("$name 루틴",focused)
+                    }
                 }, width = 0, weight = 1f, gap = if (i == 0) 0 else 7)
             }
         }, 8)

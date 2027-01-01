@@ -2,7 +2,7 @@
 
 Powered by Kanana
 
-개인용 ARM64 빌드에서만 카나나 음성 모델을 APK에 포함한다. 샌즈의 기존 젬마 파일은 그대로 사용한다. 카나나는 음성을 문장으로 바꾸고, 젬마는 앱 선택과 화면 판단, 대화를 처리한다. 기존에 모델 받아쓰기를 꺼 둔 경우 시스템 음성 인식 설정을 유지한다. WAV 입력은 최대 12초, 16 kHz 모노 16비트 PCM이다.
+개인용 하이브리드 빌드에서 카나나 음성 모델을 APK에 포함한다. 샌즈의 기존 젬마 파일은 그대로 사용한다. 카나나는 음성을 문장으로 바꾸고, 젬마는 앱 선택과 화면 판단, 대화를 처리한다. 기존에 모델 받아쓰기를 꺼 둔 경우 시스템 음성 인식 설정을 유지한다. WAV 입력은 최대 12초, 16 kHz 모노 16비트 PCM이다.
 
 앱을 열면 기존 음성 파일이 설치되어 있고 모델 받아쓰기와 마이크 권한이 켜져 있을 때 카나나를 별도 스레드에서 준비한다. 메모리가 부족하거나 절전 모드이면 미리 불러오지 않는다. 이 단계에서 녹음하거나 새 모델을 설치하지 않는다. 마이크 입력과 WAV 가져오기는 하나의 카나나 인식기를 공유하고, 카나나를 사용할 수 없으면 기존 젬마 작업 스레드에서 처리한다.
 
@@ -17,6 +17,18 @@ Powered by Kanana
 ```
 
 설치 파일은 `app/build/kanana/outputs/apk/release/app-release.apk`에 생성된다. 서명 인증서와 패키지 이름을 기존 설치본과 대조한 다음 업데이트 설치한다. 앱 삭제 또는 데이터 초기화가 필요하지 않다. 기기에서 처음 사용할 때 모델 두 개와 필터를 앱 내부에 검증 후 복사하므로 APK 외에 약 1.48 GB의 여유 공간이 더 필요하다. 녹음은 메모리에서만 처리한다.
+
+## ARM64와 x86_64를 함께 지원하는 APK
+
+Android x86_64 가상 기기에서 ARM64 전용 APK를 실행하면 LiteRT의 모델 초기화 중 앱이 종료되는 현상이 확인됐다. 이 조합에서는 Gemma 초기화를 건너뛰고 호환 APK 설치 방법을 안내한다. 가상 기기에서도 Gemma를 쓰려면 두 아키텍처를 함께 포함한다. Android가 기기에 맞는 라이브러리를 선택하며 음성 모델 파일은 한 번만 포함된다.
+
+`kananaX64Dir` 아래 `x86_64/`에 같은 소스로 빌드한 `libsanz_kanana.so`, `libllama.so`, `libggml.so`, `libggml-base.so`, `libggml-cpu.so`와 해당 ABI의 `libonnxruntime.so`를 준비한다. 사용한 CPU 명령어 옵션을 가상 기기가 지원하는지 확인한다.
+
+```powershell
+./gradlew.bat "-PkananaDir=.local/hybrid" "-PkananaX64Dir=.local/gemma-startup/jni" :app:testReleaseUnitTest :app:assembleRelease
+```
+
+결과는 `app/build/kanana-multi/outputs/apk/release/app-release.apk`에 생성된다. `kananaX64Dir`을 생략하면 기존 ARM64 전용 빌드가 유지된다.
 
 ## 팩 재생성
 

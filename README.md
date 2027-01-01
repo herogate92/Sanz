@@ -26,7 +26,7 @@ The interface, commands and model responses are in **Korean**. The app runs on A
 Changes since 2.14.0:
 
 - **Spaces and briefing** · Group your own to-dos by space. Ask **뭐부터 할까?** (“What should I do first?”) to see the next one.
-- **Automatic approval** · When enabled, a request that names one app and a clear task starts without a review. Off by default.
+- **Automatic approval** · Clear commands and saved routines can start immediately. Automatic approval and each additional permission are off by default.
 - **Compact task toolbar** · Tap the orb during a phone task to pause or give a new instruction. Drag it out of the way.
 - **Stricter checks before tapping** · Buttons labeled OK, Order or Leave need confirmation. Buttons labeled as payment, deletion or account closure are skipped. The check relies on button names, so icon-only buttons can slip through.
 - **Questions stay questions** · Asking how to open the timer gets an answer instead of a phone task.
@@ -52,7 +52,7 @@ Use **한 줄로 요약해 줘** for a one-line summary or **더 쉽게 설명�
 
 ## App control and reading
 
-- **Phone tasks** show the proposed app and goal by default. Enable **설정 → 화면 도우미 → 작업 자동 승인** to start clear requests for a single app immediately. Drag the orb to move the compact toolbar or tap it to change the task. Non-search text entry and sending still require separate confirmation. [Phone agent guide in Korean](docs/PHONE-AGENT.ko.md)
+- **Phone tasks** show the proposed app and goal by default. Enable **설정 → 화면 도우미 → 작업 자동 승인** to start clear everyday commands and saved routines immediately. Drag the orb to move the compact toolbar or tap it to change the task. Under **추가 권한 설정**, app switching, text entry, sending, saving, downloading and Play Store installation each require a separate opt-in. Switches and checkboxes always ask first. [Phone agent guide in Korean](docs/PHONE-AGENT.ko.md)
 - **Search** for a topic, then try **이번에는 강아지로 바꿔 줘** to review a new search for puppies in the same app. The target app may record a search when it runs.
 - **글 요약** can summarize a visible page or read a supported article or book from the beginning. Review excerpts from the source and check for the **부분 요약** label if some text could not be read. [Supported readers and limits](docs/USAGE.ko.md#기존-읽기와-검색-기능)
 
@@ -63,7 +63,7 @@ Use **한 줄로 요약해 줘** for a one-line summary or **더 쉽게 설명�
 | <img src="docs/coach.png" width="222" alt="SANZ outlines the first key of 12 + 7"> | <img src="docs/coach-next.png" width="222" alt="Result 19 verified, waiting for Next app"> | <img src="docs/coach-clock.png" width="222" alt="Stopwatch highlighted in Clock"> |
 
 - **직접 따라하기** (Walkthrough) opens the approved screen, marks the next control and checks your progress. You operate the controls. Pause or stop at any time. Confirm each app switch with **다음 앱**. This mode uses the accessibility service for up to two minutes without microphone input, image capture or model inference during guidance.
-- **내 루틴** (My routines) lets you name a saved task. Say or type **아침 준비 루틴** to review a routine called **아침 준비**. Each run is still reviewed first. Up to three named shortcuts appear in the **+** menu.
+- **내 루틴** (My routines) lets you name a saved task. Say or type **아침 준비 루틴** to call a routine named **아침 준비**. You can review it first or turn on **작업 자동 승인** to run it immediately. Up to three named shortcuts appear in the **+** menu.
 - **대화 기록** (Conversation history) shows the last six exchanges for one image or screen session. Follow-up questions about a picture can refer to the previous two turns. Tap **대화 지우기** to clear the context. History stays in memory.
 
 ## Try it in a minute
@@ -86,7 +86,7 @@ Use **한 줄로 요약해 줘** for a one-line summary or **더 쉽게 설명�
 | Dictate a Korean command | Microphone access and either Gemma or a compatible on-device Korean recognizer |
 | Hands-free conversation | Dictation and an installed offline Korean voice for read-aloud. If no voice is available, the answer appears as text. |
 
-Voice conversation ends on silence, on leaving the app, or after eight replies or three minutes. Spoken interruptions during playback require Gemma dictation and working device echo cancellation. The interrupt button is available during playback. Phone tasks end the voice loop for review unless **작업 자동 승인** is on and the request names one app and a clear task.
+Voice conversation ends on silence, on leaving the app, or after eight replies or three minutes. Spoken interruptions during playback require Gemma dictation and working device echo cancellation. The interrupt button is available during playback. Phone tasks end the voice loop for review unless **작업 자동 승인** is on and the request is a clear command or saved routine.
 
 ### Enable Gemma
 

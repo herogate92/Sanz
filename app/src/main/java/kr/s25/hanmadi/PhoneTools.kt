@@ -2,7 +2,7 @@ package kr.s25.hanmadi
 
 /** Model inputs and results are data. Only an exact tool call can reach the executor. */
 data class PhoneTask(val app: LauncherApp, val request: String) {
-    val detail get() = "${app.pkg}\n$request\n\n명확한 시계 탭은 화면에서 확인해 바로 열고, 그 외에는 Gemma가 다음 동작을 선택해요. 검색어는 앱에 전달돼요. 입력, 전송, 설치, 다른 앱 열기는 따로 확인해요. 작업 막대에서 중지하거나 지시를 바꿀 수 있어요."
+    val detail get() = "${app.pkg}\n$request\n\n명확한 시계 탭은 화면에서 확인해 바로 열고, 그 외에는 Gemma가 다음 동작을 선택해요. 검색어는 앱에 전달돼요. 추가 권한을 허용하지 않은 동작은 다시 확인해요. 작업 막대에서 중지하거나 지시를 바꿀 수 있어요."
 }
 
 internal sealed interface PhoneRoute {
@@ -61,8 +61,12 @@ internal data class PhoneItem(
     // Keep the control's own accessibility description separate from descendant text.
     val description: String = "",
     val fields: List<String> = emptyList(),
-    val checkable: Boolean = false
+    val checkable: Boolean = false,
+    // A settings row often owns the click while the switch inside it only shows the state.
+    // Null when a tap changes no on/off state that the app reports.
+    val toggle: Boolean? = null
 ) {
+    val isToggle get() = checkable || toggle!=null
     val centerX get() = (left+right)/2
     val centerY get() = (top+bottom)/2
     val meta get() = "$label $resource $hint"
@@ -94,7 +98,7 @@ internal data class PhoneScreen(val pkg: String, val window: Int, val items: Lis
             (a.path==b.path || a.resource.isNotBlank()) && !PhoneTools.blocked(b)
     }
     val heading get() = items.firstOrNull { !it.edit && !it.scroll && !it.tap && it.label.isNotBlank() }?.label.orEmpty()
-    val signature get() = items.map { listOf(it.label,it.value,it.selected,it.top,it.left) }.hashCode()
+    val signature get() = items.map { listOf(it.label,it.value,it.selected,it.toggle,it.top,it.left) }.hashCode()
     // Number stable handles in reading order. Keep the bottom input bar in dense views.
     fun shown(): List<IndexedValue<PhoneItem>> {
         val parts = items.withIndex().toList()
@@ -130,6 +134,12 @@ internal object PhoneTools {
         ControlRisk.of(node.label,node.resource,node.hint,node.description,control=!node.edit)
     fun review(node: PhoneItem) = node.label.isBlank() || node.label.length>160 ||
         effect.containsMatchIn(clean(node.meta)) || risk(node)==ControlRisk.Level.CONFIRM
+    /** What the user approves. Names the control and its state, never a guess about the result. */
+    fun toggleNotice(node: PhoneItem): String {
+        val name=listOf(node.description,node.label,node.hint).map { data(it,90) }.firstOrNull { it.isNotBlank() }
+            ?: "이름을 확인할 수 없는 항목"
+        return "$name\n현재 상태  ${if (node.toggle ?: node.selected) "켜짐" else "꺼짐"}\n누르면 이 상태가 바뀔 수 있어요."
+    }
     fun actionLabel(text:String) = effect.containsMatchIn(clean(text))
     private val send = Regex("(?:(?:메시지|메세지|문자)?(?:전송|보내기)(?:버튼)?|(?:btn|message)?send(?:message|button|icon|btn|layout|buttonlayout)?|messagebuttonsend)")
     private val delivery = Regex("전송|보내기|send")

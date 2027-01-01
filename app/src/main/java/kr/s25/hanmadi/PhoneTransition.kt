@@ -8,21 +8,28 @@ package kr.s25.hanmadi
  */
 internal class PhonePace(private val start: Long, private val deadline: Long,
                          private val launch: Boolean, private val tab: TabNavigation? = null,
-                         private val direct: TabNavigation? = null) {
+                         private val direct: TabNavigation? = null, private val tappedWindow: Int? = null) {
     private val fallback = if (launch) deadline else minOf(deadline,start+370)
     private var regular = fallback
+    private val clock = (if (launch) direct else tab)?.knownClock==true
+    private var retried = false
     private var probe = when {
-        launch && direct!=null -> start+170L
+        // The resumed Samsung window can expose a complete but moving tab bar
+        // during the launch animation. Keep the fast post-tap check separate.
+        clock -> start + if (launch) 170L else 60L
         !launch && tab!=null -> start+90L
         else -> deadline
     }
     private var preview: PhoneScreen? = null
-    val next get() = minOf(regular,probe)
+    val confirmingClock = !launch && tab?.knownClock == true
+    val next get() = if (confirmingClock) minOf(probe,deadline) else minOf(regular,probe)
     private var samples = 0
     private var first: PhoneScreen? = null
     private var firstAt = 0L
 
     fun signal(time: Long): Boolean {
+        // The bounded clock checks already run sooner than a generic event.
+        if (confirmingClock) return false
         if (time < start || time >= deadline || samples>0) return false
         val old=next
         val floor=start + if (launch) 500L else 200L
@@ -33,12 +40,22 @@ internal class PhonePace(private val start: Long, private val deadline: Long,
     fun stable(screen: PhoneScreen?, time: Long): Boolean {
         if (time>=deadline) return true
         if (time<next) return false
+        if (confirmingClock) return confirmClock(screen,time)
         if (time<regular && (tab!=null || direct!=null)) {
-            val expected = screen!=null && if (launch) direct?.directTarget(screen)!=null
+            val expected = screen!=null && if (launch) direct?.directTarget(screen)!=null || direct?.reached(screen)==true
                 else tab?.reached(screen)==true
             if (expected && preview==screen) return true
-            probe = if (expected && preview==null) time+90 else deadline
-            preview = screen
+            // A cold clock launch may first show a splash. Never reuse that read
+            // or a changed window as proof of a stable tab.
+            probe = when {
+                expected && preview==null -> time + 90
+                clock && !retried && preview==null && screen?.redacted!=true -> {
+                    retried=true
+                    time+75
+                }
+                else -> deadline
+            }
+            preview = screen.takeIf { expected }
             return false
         }
         preview=null
@@ -55,6 +72,29 @@ internal class PhonePace(private val start: Long, private val deadline: Long,
             launch && samples>=2 || samples>=3 -> deadline
             launch -> minOf(deadline,time+gap)
             else -> minOf(deadline,maxOf(time+gap,fallback-65))
+        }
+        return false
+    }
+
+    // This branch can only complete a previous, verified clock tap. The timer
+    // digits and animation can change even after the selected tab is stable.
+    // Never use that narrower comparison to choose or perform an action.
+    private fun confirmClock(screen: PhoneScreen?, time: Long): Boolean {
+        val selected = screen?.takeIf {
+            (tappedWindow == null || it.window == tappedWindow) && tab?.reached(it) == true
+        }
+        // Enabled alarms can still slide in below the tab that was opened.
+        if (selected != null && preview?.sameWindow(selected) == true &&
+            tab?.current(selected) == preview?.let { tab?.current(it) }) return true
+        preview = selected
+        samples++
+        probe = when {
+            screen?.redacted == true || samples >= 7 -> deadline
+            selected != null -> time + 60
+            samples <= 3 -> time + 75
+            // Keep the normal 370 ms read for a tab bar that appeared late.
+            samples == 4 -> maxOf(time + 75, fallback)
+            else -> time + 95
         }
         return false
     }

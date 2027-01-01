@@ -110,11 +110,16 @@ class SpeechGate(private val overPlayback: Boolean = false, adaptToRoom: Boolean
     // Keep the longer window for fragments, hesitant speakers and barge-in over TTS.
     private val established get() = !overPlayback && voicedSamples >= SpeechAudio.RATE * 300 / 1000
     private val continuous get() = established && !resumedAfterPause
+    // Only the room-adapted foreground microphone can take the shorter path.
+    // A short word, a correction or a noisy tail keeps its usual guard.
+    private val fluent get() = continuous && voicedSamples >= SpeechAudio.RATE * 800 / 1000 &&
+        room?.clearVoice == true
     // A speaker who paused earlier still benefits from an early preview. Only
     // the endpoint (never the speculative result) can release a command.
     private val previewSamples get() = SpeechAudio.RATE * when {
         !established -> 200
         room?.highContrast==true -> 160
+        fluent -> 80
         voicedSamples >= SpeechAudio.RATE * 3 / 4 -> 100
         else -> 120
     } / 1000
@@ -125,7 +130,11 @@ class SpeechGate(private val overPlayback: Boolean = false, adaptToRoom: Boolean
     internal val previewReady get() = started && !waitingForSpeech && silentSamples >= previewSamples
     internal val brief get() = voicedSamples < SpeechAudio.RATE * 600 / 1000
     internal val speaking get() = established && silentSamples==0 && pendingVoice==0
-    private val endSamples get() = SpeechAudio.RATE * (if (continuous) 520 else 800) / 1000
+    private val endSamples get() = SpeechAudio.RATE * when {
+        !continuous -> 800
+        fluent && room?.quietTail==true -> 400
+        else -> 520
+    } / 1000
     // Allow speculative recognition as usual. If a mixed sound is already
     // present at mic startup, leave room for the user's first words before
     // releasing the result. Never drop or rewrite the preceding speech.
@@ -217,6 +226,10 @@ private class RoomFloor {
     private var distinct=0
     private var accents=0
     private var accentPower=0L
+    // A few peaks or a loud background alone must not shorten a recording.
+    val clearVoice get() = strong>=SpeechAudio.RATE*240/1000 &&
+        ambientSamples<SpeechAudio.RATE*80/1000 && !startupNoise && !earlyNoise
+    val quietTail get() = quietRun>=SpeechAudio.RATE*200/1000
     // A loud voice may briefly mask a changing background. Measure its
     // prominent frames separately so one clipped sample cannot set the floor.
     val highContrast get() = !settled && background>=SpeechAudio.RATE*4/10 &&
@@ -260,7 +273,7 @@ private class RoomFloor {
         // A quiet gap after the loud phrase restores sensitivity for a soft
         // correction, even if the room was noisy when listening started.
         quietRun=if (power<=150L*150) quietRun+length else 0
-        if (quietRun>=SpeechAudio.RATE*200/1000) settled=true
+        if (quietTail) settled=true
         if (settled) return normal
         // A quiet first second can substantially understate the sound after
         // a phrase. Use at most a quarter of the loud frames' RMS, capped well

@@ -128,6 +128,8 @@ internal class PhoneEvidence(val goal: String, val screen: PhoneScreen, private 
     // A source, timestamp and headline inside one list entry are content, not separate commands.
     // Keep review for an action on the control itself, including a control wrapping another row.
     fun review(node: PhoneItem): Boolean {
+        // No wording or list evidence makes changing an on/off state a plain navigation tap.
+        if (node.isToggle) return true
         if (!PhoneTools.review(node)) return false
         if (node !in candidates || node.description.isBlank() || node.edit ||
             PhoneTools.actionLabel(node.resource+" "+node.hint) ||
